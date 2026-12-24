@@ -1,0 +1,53 @@
+# Operating system
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node.js / Next.js
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+
+# Runtime data
+*.log
+data/raw/
+data/processed/
+data/uploads/
+
+# Generated data and evaluator-only outputs
+data/generated/
+data/private/
+data/ground_truth/
+benchmarks/results/
+# Keep data/fixtures/ and data/configs/ trackable.
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Local agent configuration
+AGENTS.local.md

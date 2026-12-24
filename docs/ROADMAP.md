@@ -1,0 +1,46 @@
+# Vertical slices
+
+Planned work only. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+
+## P0 core platform
+
+### Prerequisite — T1 contract and manual fixtures
+
+Before backend work, specify the synthetic JSON contract and independently hand-author small inputs and expected outcomes for valid, invalid, malformed, replay and conflicting cases. Keep expected outcomes outside processing inputs.
+
+### 1. Transport Order JSON to REST
+
+FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-001, NFR-MNT-001.
+
+- Accept one bounded synthetic T1 object. Preserve original bytes and metadata independently before parsing.
+- Apply a versioned normalization rule and validate required fields. Retain the original value and a located issue for invalid fields. Trace malformed accepted bytes to a parsing error.
+- Enforce scoped business uniqueness in the first schema and test competing inserts. Persist the processed order and any required lines atomically in PostgreSQL. Verify a failed line write leaves no partial order.
+- Retrieve by REST ID with canonical fields, state, issues and provenance. Verify 404 for unknown ID. Retrieval does not imply Gold eligibility.
+- Demonstrate these outcomes with manual fixtures through an automated REST-to-PostgreSQL integration test and document reproducible local setup.
+
+### Subsequent slices
+
+| Slice | Demonstrable exit condition | Requirements |
+|---|---|---|
+| 2 | Replays are harmless and conflicting revisions visible | FR-IDM-001 |
+| 3 | Bounded JSON batches preserve independent successes | FR-ING-002, NFR-REL-001, NFR-PERF-001 |
+| 4 | Status events persist with distinct event and arrival times | FR-ING-001, FR-VAL-001 |
+| 5 | ASN lines persist together and replay safely | FR-IDM-001, NFR-REL-001 |
+| 6 | Extend the generator as contracts stabilize. Seeded clean scenarios reproduce with isolated truth | FR-SYN-001, NFR-REP-001 |
+| 7 | Exact scoped links resolve, including late arrivals | FR-MAT-001 |
+| 8 | A derived trip view groups multiple orders and ASNs | FR-DTF-001 |
+| 9 | Quantities reconcile and eligible facts publish with audit | FR-REC-001, FR-PUB-001, FR-LIN-001 |
+| 10 | CSV and JSON agree for equivalent records | FR-ING-002 |
+| 11 | Fault profiles reproduce and exact baseline reports errors on development data | FR-SYN-001, FR-EVAL-001 |
+| 12 | Ranked candidates and frozen baseline compared on held-out data | FR-MAT-002, FR-EVAL-001 |
+
+## P1 AI-enabled portfolio demo
+
+13. Link T3 confirmations to orders (FR-ING-003).
+14. Generate synthetic email evidence independently of labels (FR-SYN-001, FR-ING-003).
+15. Validate proposal schemas and evidence (FR-AI-001).
+16. Demonstrate authorized review and stale decision rejection with manual proposals (FR-AI-001, NFR-SEC-001).
+17. Integrate approved extraction with deterministic fallback (FR-AI-002).
+18. Measure AI-assisted changes separately (FR-EVAL-001, FR-AI-002).
+19. Expose findings and review history in the dashboard (FR-AI-002).
+20. Reproduce the [project scenario](PROJECT_SPEC.md) with and without AI (FR-DTF-001, FR-AI-002).

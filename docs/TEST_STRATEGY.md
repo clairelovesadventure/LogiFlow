@@ -1,0 +1,50 @@
+# Test and evaluation strategy
+
+Proposed checks for [requirements](REQUIREMENTS.md). No measurements or executed application tests exist yet.
+
+## Independent tests
+
+Before the first backend slice, prepare hand-authored inputs and expected outcomes separately from [generated datasets](SYNTHETIC_DATA_SPEC.md). Write expected results manually, independent of generator output and production rules. Add tests in each [slice](ROADMAP.md).
+
+| Layer | Manual case | Expected outcome |
+|---|---|---|
+| Domain | Same order number in two issuer scopes | Only the referenced scope resolves |
+| Domain | Two equally supported orders or a conflicting explicit reference | Ambiguous or conflict respectively, zero automatic links |
+| Domain | One trip event citing two compatible orders | Two links, one event and one trip |
+| Domain | Valid trip records with only a candidate ASN | File remains incomplete |
+| Domain | Status before order | Pending then one established edge on arrival |
+| Domain | Unknown part alias and different quantity units | No guessed alias or combined total |
+| PostgreSQL | Fail second required line while another unit succeeds | Affected canonical unit rolls back, independent unit and raw evidence survive |
+| PostgreSQL | Replay after interruption or submit competing event inserts | One effect per scoped event, conflicting revision retained |
+| PostgreSQL | Audit insert fails during publication | No trusted version committed |
+| REST | Malformed accepted bytes, missing field, unknown ID | Parse error, Silver validation issue, 404 respectively |
+| End-to-end | Two orders, two ASNs, replay and unrelated pending email | No duplicate totals or unsupported links. Verified facts remain publishable |
+| P1 review | Invalid output, rejected proposal or changed target after approval | No publication from any of these proposals |
+
+Test every ingestion boundary, source retrieval, reprocessing lineage and a denied attempt to read labels from the processing context. Use PostgreSQL for transaction tests. Run domain tests without infrastructure. Add Vitest for P1 review actions.
+
+## Comparison protocol
+
+1. Develop on manual and development scenarios. Freeze code, thresholds, configuration and split hashes before held-out scoring. Check for overlapping entities and scenario variants. Never tune on held-out errors. Retire a split used for tuning.
+2. Run A using exact scoped references and conflict checks. Run B on identical inputs with evidence ranking. Score automatic links separately from suggested candidates and reviewed links. Report candidate recall at a declared rank cutoff so ranking can improve even when automatic policy stays fixed.
+3. P1 run C adds AI proposals to B. Hold structured inputs constant and disclose extra email evidence. Compare pre-review suggestions and post-review outcomes separately. Record provider, model, prompt version and extraction errors. Never attribute human decisions to automatic matching.
+4. For multi-order statuses count each referenced edge independently and report partially resolved messages separately. Freeze predictions before the independent evaluator reads labels. Report per relationship type, profile and fault category plus pooled counts. Prefer abstention over false automatic links. Investigate every false automatic link before expanding coverage.
+
+## Metrics
+
+Score distinct directed links by source, target and relationship type at the same end-of-run cutoff. TP, FP and FN count correct, extra and missed links against clean truth. Report observable-only results separately. An incorrect target incurs both FP and FN. Report raw counts and denominators. Undefined ratios are N/A.
+
+| Measure | Calculation |
+|---|---|
+| Precision, recall, F1 | TP/(TP+FP), TP/(TP+FN), 2TP/(2TP+FP+FN) |
+| False automatic links | Automatic FP count and fraction of all automatic links |
+| Automatic coverage | Eligible messages with an automatic link / eligible messages |
+| Unmatched rate | Eligible messages without an established link / eligible messages, split by pending, ambiguous, conflict and unmatched |
+| Human review rate | Distinct messages routed to review / eligible messages. Report completed reviews separately |
+| Validation and duplicate detection | Separate precision and recall for located issue codes and duplicate occurrences against independently labeled cases |
+| Throughput and latency | Completed message outcomes per elapsed second and p50/p95 per artifact and message from acceptance to recorded outcome |
+| Lineage coverage | Published versions with all required provenance / published versions |
+
+Predeclare eligible messages as valid, distinct records requiring the evaluated relationship, including genuine negatives. Report excluded invalid and duplicate counts. Record hardware, versions, batch sizes, warm-up, repetitions and failures for timing runs.
+
+Proposed gates on designated fixtures are 100% correct clean unique references, blocking issue detection and published lineage coverage, zero false automatic links on ambiguity or conflict cases, zero duplicate effects and zero unauthorized AI publication. Set broader performance and quality thresholds after baseline measurement.

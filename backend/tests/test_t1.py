@@ -100,7 +100,7 @@ def test_size_and_depth():
 
 
 def test_field_and_line_limits():
-    assert process_t1(message(order_number="[" * 4096)).order
+    check_error(message(order_number="[" * 4096), "identifier_too_long", ("order_number",))
     check_error(message(order_number=" " * 4096 + "a"), "text_too_long", ("order_number",))
     lines = [{"line_number": str(i), "part_number": "A"} for i in range(501)]
     assert len(process_t1(message(lines=lines[:500])).order.lines) == 500
@@ -114,3 +114,47 @@ def test_model_enforces_line_invariants():
     with pytest.raises(ValidationError):
         TransportOrder.model_validate_json(raw("duplicate"))
     assert isinstance(process_t1(raw("valid")).order.lines, tuple)
+
+
+@pytest.mark.parametrize("bad,code", [
+    ("\x00", "nul_character"), ("\ud800", "invalid_unicode"), ("\udfff", "invalid_unicode")
+])
+def test_unsafe_text_never_reaches_evidence(bad, code):
+    for fields, path in [
+        ({"order_number": f" A{bad} "}, ("order_number",)),
+        ({bad: "x"}, ()),
+        ({"lines": [{bad: "x"}]}, ("lines", 0)),
+        ({"lines": [{"part_number": bad}]}, ("lines", 0, "part_number")),
+        ({"extra": [bad]}, ("extra", 0)),
+    ]:
+        data = message(**({"order_number": " A "} | fields))
+        check_error(data, code, path)
+        result = process_t1(data)
+        assert not result.changes
+        assert bad not in str(result.issues[0].location)
+        json.dumps(result.issues[0].location, ensure_ascii=False).encode()
+
+
+@pytest.mark.parametrize("value", ["a" * 128, "é" * 64, "🚚" * 32, "部" * 42 + "ß"])
+def test_utf8_limit_before_normalization(value):
+    assert process_t1(message(order_number=value)).order.order_number == value
+    oversized = message(order_number=value + " ")
+    check_error(oversized, "identifier_too_long", ("order_number",))
+    assert not process_t1(oversized).changes
+    line = {"part_number": value + "x", "line_number": "01"}
+    check_error(message(lines=[line]), "identifier_too_long", ("lines", 0, "part_number"))
+
+
+def test_general_text_limit():
+    check_error(message(dispatch_date="x" * 4096), "invalid_date", ("dispatch_date",))
+    check_error(message(dispatch_date="x" * 4097), "text_too_long", ("dispatch_date",))
+
+
+def test_order_and_line_are_frozen():
+    from pydantic import ValidationError
+
+    order = process_t1(raw("valid")).order
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        order.order_number = "new"
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        order.lines[0].part_number = "new"

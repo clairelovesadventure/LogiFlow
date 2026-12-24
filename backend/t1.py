@@ -11,6 +11,11 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 
 Location = tuple[str | int, ...]
 MAX_TEXT = 4096
+MAX_IDENTIFIER_BYTES = 128
+_IDENTIFIER_FIELDS = {
+    "source", "message_id", "order_number", "supplier_code", "plant_code",
+    "line_number", "part_number",
+}
 
 
 @dataclass(frozen=True)
@@ -27,13 +32,47 @@ class Change:
     rule_version: str
 
 
-def _nonblank(value: str) -> str:
+def _text_error(value: str, *, identifier: bool = False) -> str | None:
+    if "\x00" in value:
+        return "nul_character"
+    if len(value) > MAX_TEXT:
+        return "text_too_long"
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        # JSON escapes can introduce unpaired surrogates after UTF-8 decoding.
+        return "invalid_unicode"
+    if identifier and len(encoded) > MAX_IDENTIFIER_BYTES:
+        return "identifier_too_long"
+    return None
+
+
+def _check_text(value: object, path: Location = ()) -> Issue | None:
+    if isinstance(value, str):
+        code = _text_error(value, identifier=bool(path and path[-1] in _IDENTIFIER_FIELDS))
+        return Issue(code, path) if code else None
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if code := _text_error(key):
+                return Issue(code, path)  # Never echo an unsafe key.
+            if issue := _check_text(child, (*path, key)):
+                return issue
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            if issue := _check_text(child, (*path, index)):
+                return issue
+    return None
+
+
+def _validate_identifier(value: str) -> str:
+    if code := _text_error(value, identifier=True):
+        raise ValueError(code)
     if not value.strip():
         raise ValueError("Blank identifier")
     return value
 
 
-Identifier = Annotated[str, Field(max_length=MAX_TEXT), AfterValidator(_nonblank)]
+Identifier = Annotated[str, Field(max_length=MAX_TEXT), AfterValidator(_validate_identifier)]
 
 
 class OrderLine(BaseModel):
@@ -136,8 +175,8 @@ def parse(raw: bytes) -> tuple[object, Issue | None]:
 
 def normalize(data: dict) -> tuple[dict, tuple[Change, ...]]:
     number = data.get("order_number")
-    # Leave oversized values intact so trimming cannot bypass the input limit.
-    if data.get("source") == "SYN-A" and isinstance(number, str) and len(number) <= MAX_TEXT:
+    # Guard direct calls as well as the normal processing path.
+    if data.get("source") == "SYN-A" and isinstance(number, str) and not _text_error(number, identifier=True):
         trimmed = number.strip()
         if trimmed != number:
             change = Change(("order_number",), number, trimmed, "SYN-A.order-trim.v1")
@@ -182,6 +221,8 @@ def process_t1(raw: bytes) -> Outcome:
     value, issue = parse(raw)
     if issue:
         return Outcome("parse_error", issues=(issue,))
+    if issue := _check_text(value):
+        return Outcome("validation_error", issues=(issue,))
     if not isinstance(value, dict):
         return Outcome("validation_error", issues=(Issue("object_required"),))
     normalized, changes = normalize(value)

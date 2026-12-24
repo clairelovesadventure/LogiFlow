@@ -2,7 +2,16 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Architecture principles accepted. Implementation pending. The repository contains design documents only. No runnable backend, frontend, datasets, migrations or test suite exist yet. Setup instructions will follow the first working slice.
+**Current state** — A standalone synthetic [T1 processor](backend/t1.py) and manual tests are available. Persistence, REST, transport matching and the frontend remain planned.
+
+Run the suite with Python 3.12 and uv from the repository root.
+
+```sh
+cd backend
+uv run --locked pytest -q
+```
+
+See the [input contract](docs/DATA_MODEL.md) and [manual cases](data/fixtures/t1/expected.json).
 
 ## Start here
 

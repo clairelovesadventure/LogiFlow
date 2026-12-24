@@ -1,6 +1,6 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). No measurements or executed application tests exist yet.
+Proposed checks for [requirements](REQUIREMENTS.md). The single-message T1 tests are implemented. Integration and evaluation checks remain planned.
 
 ## Independent tests
 

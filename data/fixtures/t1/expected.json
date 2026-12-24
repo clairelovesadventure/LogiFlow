@@ -1,0 +1,11 @@
+{
+  "valid": ["valid", "0007", "001"],
+  "replay": ["valid", "0007", "001"],
+  "conflict": ["valid", "0007", "002"],
+  "trim": ["valid", "0007", "001"],
+  "missing": ["validation_error", "required", ["plant_code"]],
+  "invalid_date": ["validation_error", "invalid_date", ["dispatch_date"]],
+  "numeric": ["validation_error", "string_required", ["order_number"]],
+  "duplicate": ["validation_error", "duplicate_line", ["lines", 1, "line_number"]],
+  "malformed": ["parse_error", "invalid_json", []]
+}

@@ -1,6 +1,6 @@
 # Proposed conceptual data model
 
-All contract details here are synthetic assumptions pending review. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
+The standalone T1 contract below is implemented. Other message contracts are synthetic proposals. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
 
 ## Message contracts
 
@@ -18,7 +18,15 @@ Every structured message carries a source namespace, message ID and type. Store 
 | TransportOrderConfirmation (T3, P1) | Issuer and confirmation ID, order reference and response |
 | ReconciliationFinding | Finding ID, affected versions, reason, evidence and state |
 
-Proposed first JSON keys are source, message_id, type (T1), order_number, supplier_code, plant_code and dispatch_date. Optional lines require line_number and part_number. Use ISO calendar dates and offset-aware event timestamps. Preserve event time separately from arrival time. Trim outer whitespace only for configured fields. Preserve punctuation and case unless a versioned source rule explicitly maps them.
+### Implemented synthetic T1 contract
+
+[process_t1](../backend/t1.py) accepts one UTF-8 JSON object as bytes. For this first contract, source identifies both the message source and order issuer. Message identity is (source, type, message_id) and order identity is (source, order_number). This simplification assumes no intermediary. Replays and conflicting versions are independently valid inputs. Persistence and cross-message enforcement are deferred.
+
+Required identifiers are source, message_id, order_number, supplier_code and plant_code. Require type equal to "T1" and dispatch_date as a real calendar date in exact ASCII YYYY-MM-DD form. Optional lines defaults to an empty collection. Each line requires line_number and part_number. Identifiers are nonblank strings with leading zeros preserved. Line numbers are unique by exact string equality. Reject unknown fields and duplicate JSON keys.
+
+Only SYN-A.order-trim.v1 strips outer whitespace from order_number for source SYN-A. Preserve case, punctuation and all other identifier text. Report actual changes with field path, before, after and rule version even if subsequent validation fails. Apply the [limits](REQUIREMENTS.md) of 256 KiB per message, 20 container levels including root, 4,096 characters per identifier before trimming and 500 lines.
+
+The outcome status is parse_error for decoding, JSON syntax, duplicate keys, depth or message size failures, validation_error for schema and business failures, or valid with an immutable order. Only valid outcomes carry an order. Issue locations use field names and zero-based indexes, with an empty path for the document root. See [manual inputs](../data/fixtures/t1/inputs/valid.json) and [independent expectations](../data/fixtures/t1/expected.json). Valid cases list status, order number and plant. Errors list status, code and path.
 
 ## Relationships and evidence
 

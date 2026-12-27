@@ -1,0 +1,5 @@
+{
+  "array_padding_bytes": [[10485760, 201], [10485761, 413]],
+  "empty_object_count": [[1000, null], [1001, "too_many_messages"]],
+  "first_object_bytes": [262144, 262145]
+}

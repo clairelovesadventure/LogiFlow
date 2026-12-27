@@ -8,6 +8,12 @@ The accepted design uses a modular monolith in the existing monorepo. The local 
 
 Synchronous GET handlers use [read queries](../backend/queries.py) in worker threads. Submission reads join optional logical message metadata without interpreting raw input. Order provenance follows the creating submission even after replay. Artifact reads return stored bytes directly. See the [local contract](../README.md#local-t1-api).
 
+## Bounded T1 batches
+
+The REST worker acquires a non-blocking session lock before writing evidence. [Batch orchestration](../backend/batches.py) pins one PostgreSQL connection. It commits receipt, checks the complete array and stores the detected count before starting children. Each submission acceptance includes its batch link atomically. The existing per-order transaction commits canonical changes and diagnostics. Expected rejections allow the next item to proceed.
+
+A technical failure stops the loop. Failure recording is best effort. Earlier commits survive and manual replay creates a separate import. A process crash can leave received, processing or pending records. The session lock ends on release or disconnect. No automatic resume or background worker exists.
+
 ## Components and trust
 
 FastAPI handles REST and Pydantic checks boundary contracts. Ingestion bounds input and records Bronze before parsing. Source adapters produce normalized records with locations. Domain validation, matching and reconciliation use explicit rules independent of HTTP, SQLAlchemy and AI. Application services own transactions. Query services derive the [Digital Transport File](DATA_MODEL.md) from versioned relationships.
@@ -57,3 +63,4 @@ Local single-user use only. Require authenticated actors and authorized operatio
 - [ADR-012 — Initial runtime and deployment](adr/012-initial-runtime-and-deployment.md) · Accepted (architectural principle)
 - [ADR-013 — Synthetic data and ground truth](adr/013-synthetic-data-and-ground-truth.md) · Accepted (architectural principle)
 - [ADR-014 — Evidence-based transport matching](adr/014-evidence-based-transport-matching.md) · Accepted (architectural principle)
+- [ADR-015 — Bounded T1 batch ingestion](adr/015-bounded-t1-batches.md) · Accepted (architectural principle)

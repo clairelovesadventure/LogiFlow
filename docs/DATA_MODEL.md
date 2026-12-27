@@ -53,3 +53,11 @@ Call submit_t1(database_engine(), raw_bytes) in the backend environment. Reject 
 At PostgreSQL READ COMMITTED isolation, a transaction-scoped advisory lock per issuer serializes identity decisions. Unique constraints protect both keys and per-order line numbers. Compare normalized source, order number, supplier, plant, date and the exact line-number to part-number mapping. Ignore encoding, field and line ordering and envelope message ID. A new message ID with identical facts records another mapping to the same order. Reused message IDs with different facts take conflict precedence over order conflicts.
 
 Conflicts preserve new bytes, issue code and changes on the submission without changing the existing mapping. Invalid and conflicting attempts reserve no new identities. Only successfully mapped messages establish comparison baselines. No revision authority or conflict resolution is implemented. A failed second transaction leaves raw evidence and attempts a separate failure update. An outage or crash can leave a pending attempt. Manual resubmission creates a new attempt and rechecks committed effects.
+
+### T1 batch lineage
+
+[Migration 0002_batches](../backend/migrations/versions/0002_batches.py) expands shared binary artifact storage to 10 MiB. SHA-256 deduplication still covers all bytes. Each batch_imports row references one artifact and records receipt, status, completion, file issues and a nullable item count. Invalid structure has no reliable count. A valid array over 1,000 reports its detected length with no item rows.
+
+The batch_items primary key is (batch_id, position), zero-based. Each row has either a unique submission reference or a located oversized-item issue. Follow the submission to the original child bytes and canonical mapping. Child issue paths are relative to that child. Oversize paths contain the array index. The parent preserves all bytes including whitespace around elements. No child status is copied.
+
+Counts group linked submissions by status, include standalone oversize errors under validation_error and subtract attempted positions from a known total for unattempted. Unknown totals have zero reported attempts and no inferred positions. A pending submission has committed acceptance but no final outcome. The items endpoint only lists recorded positions.

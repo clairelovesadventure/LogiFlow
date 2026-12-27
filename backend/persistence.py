@@ -1,6 +1,8 @@
 """Commit raw evidence before applying one synthetic T1 business unit."""
 
 import json
+from contextlib import contextmanager
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 
 from sqlalchemy import Connection, Engine, text
@@ -15,7 +17,7 @@ class Submission:
     status: str
 
 
-def _accept(conn: Connection, raw: bytes) -> int:
+def store_artifact(conn: Connection, raw: bytes) -> int:
     artifact = conn.scalar(text("""
         INSERT INTO source_artifacts (raw) VALUES (:raw)
         ON CONFLICT (digest) DO NOTHING RETURNING id
@@ -24,6 +26,11 @@ def _accept(conn: Connection, raw: bytes) -> int:
         artifact = conn.execute(text("""
             SELECT id FROM source_artifacts WHERE digest = sha256(:raw) AND raw = :raw
         """), {"raw": raw}).scalar_one()
+    return artifact
+
+
+def _accept(conn: Connection, raw: bytes) -> int:
+    artifact = store_artifact(conn, raw)
     return conn.execute(text("""
         INSERT INTO submissions (artifact_id) VALUES (:artifact) RETURNING id
     """), {"artifact": artifact}).scalar_one()
@@ -78,15 +85,33 @@ def _store_order(conn: Connection, order: TransportOrder) -> tuple[str, int | No
     return ("duplicate" if existing else "created"), message_id
 
 
-def submit_t1(engine: Engine, raw: bytes) -> Submission:
+@contextmanager
+def _transaction(db: Engine | Connection) -> Iterator[Connection]:
+    if isinstance(db, Connection):
+        with db.begin():
+            yield db
+    else:
+        with db.begin() as conn:
+            yield conn
+
+
+def submit_t1(
+    engine: Engine | Connection, raw: bytes, *, batch_item: tuple[int, int] | None = None
+) -> Submission:
     if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError("message_too_large")
-    with engine.begin() as conn:
+    with _transaction(engine) as conn:
         attempt = _accept(conn, raw)
+        if batch_item is not None:
+            batch_id, position = batch_item
+            conn.execute(text("""
+                INSERT INTO batch_items (batch_id, position, submission_id)
+                VALUES (:batch, :position, :attempt)
+            """), {"batch": batch_id, "position": position, "attempt": attempt})
 
     try:
         outcome = process_t1(raw)
-        with engine.begin() as conn:
+        with _transaction(engine) as conn:
             status = outcome.status
             issues = outcome.issues
             message_id = None
@@ -107,7 +132,7 @@ def submit_t1(engine: Engine, raw: bytes) -> Submission:
     except Exception as error:
         # Never persist raw exception text or overwrite a possibly committed result.
         try:
-            with engine.begin() as conn:
+            with _transaction(engine) as conn:
                 conn.execute(text("""
                     UPDATE submissions SET status='failed', completed_at=now(),
                         issues='[{"code":"processing_failed","location":[]}]'

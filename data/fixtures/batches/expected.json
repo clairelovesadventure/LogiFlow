@@ -1,0 +1,7 @@
+{
+  "mixed": ["created", "validation_error", "duplicate", "conflict", "parse_error", "created"],
+  "replay": ["duplicate", "validation_error", "duplicate", "conflict", "parse_error", "duplicate"],
+  "files": {"malformed.json":"invalid_json","invalid-utf8.bin":"invalid_utf8","object.json":"array_required"},
+  "empty": "completed",
+  "oversized_then_valid": ["validation_error", "created"]
+}

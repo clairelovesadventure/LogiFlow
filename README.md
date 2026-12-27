@@ -60,6 +60,22 @@ GET returns 200 with submission evidence, canonical order JSON or unchanged appl
 
 Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
 
+## Bounded T1 batch API
+
+Apply Alembic head before use. From the repository root, using the same api variable as above, replace 1 with the batch ID from Location.
+
+```sh
+curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/batches/inputs/mixed.json "$api/batches/t1"
+curl "$api/batches/1"
+curl "$api/batches/1/items?offset=0&limit=50"
+```
+
+POST accepts a UTF-8 JSON array up to 10 MiB inclusive, 1,000 elements and 256 KiB per element. The entire envelope is checked before any child effects. A bad envelope or excess count records a file error. An oversized element records a validation error at its index and processing continues. Retrieve the exact array with GET /api/v1/artifacts/{artifact_id}.
+
+Recorded expected outcomes return 201 with Location and the batch summary. Completed means every item was created or duplicated, including the empty case. Partial means successes and rejections. File errors, zero successes in a nonempty batch and known interruptions mean failed. GET items lists attempted positions in original order, default 50, maximum 200. Invalid pagination returns 422.
+
+A competing batch returns 409 before acceptance. Oversized requests return 413 and unsupported media types or encodings return 415. Unknown IDs return 404. Database errors return 503. Check persisted outcomes before resubmitting. A crash can leave an unfinished attempt. Replay starts a new attempt with the existing business identity checks. See [ADR-015](docs/adr/015-bounded-t1-batches.md).
+
 ## Start here
 
 - [Project specification](docs/PROJECT_SPEC.md) and [requirements](docs/REQUIREMENTS.md)

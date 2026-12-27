@@ -50,3 +50,9 @@ Score distinct directed links by source, target and relationship type at the sam
 Predeclare eligible messages as valid, distinct records requiring the evaluated relationship, including genuine negatives. Report excluded invalid and duplicate counts. Record hardware, versions, batch sizes, warm-up, repetitions and failures for timing runs.
 
 Proposed gates on designated fixtures are 100% correct clean unique references, blocking issue detection and published lineage coverage, zero false automatic links on ambiguity or conflict cases, zero duplicate effects and zero unauthorized AI publication. Set broader performance and quality thresholds after baseline measurement.
+
+## Bounded batch verification
+
+[Manual inputs and expectations](../data/fixtures/batches/expected.json) cover mixed outcomes, replay, malformed envelopes, wrong roots, invalid UTF-8 and duplicate keys. [Boundary recipes](../data/fixtures/batches/boundaries.json) specify sizes and independent expectations without committing large payloads. Tests construct padding and repeated elements in memory.
+
+[Envelope tests](../backend/tests/test_batches.py) check exact UTF-8 slices and full structural validation. [PostgreSQL API tests](../backend/tests/test_batch_api.py) check artifact retrieval, counts, pagination, replay, competing sessions, streaming limits and failure recovery. Temporary constraints in isolated schemas force link and child failures. Check for both absence of orphan submissions and survival of earlier successes.

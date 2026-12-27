@@ -129,17 +129,87 @@ def test_upgrade_preserves_t1_and_enforces_targets(db):
     with db.begin() as conn:
         config.attributes["connection"] = conn
         command.downgrade(config, "0002_batches")
-    attempt = submit_t1(db, ORDER)
+        # Seed the historical schema without calling today's submission writer.
+        conn.execute(text("INSERT INTO source_artifacts (raw) VALUES (:raw)"), {"raw": ORDER})
+        conn.exec_driver_sql("""
+            INSERT INTO transport_orders (source, order_number, supplier_code, plant_code, dispatch_date)
+            VALUES ('SYN-A', '0007', '003', '001', '2024-02-29')
+        """)
+        conn.exec_driver_sql("""
+            INSERT INTO transport_order_lines (order_id, line_number, part_number)
+            VALUES (1, '01', '00-A')
+        """)
+        conn.exec_driver_sql("""
+            INSERT INTO logical_messages (source, message_type, message_id, order_id)
+            VALUES ('SYN-A', 'T1', '01', 1)
+        """)
+        conn.exec_driver_sql("""
+            INSERT INTO submissions (artifact_id, logical_message_id, status, completed_at)
+            VALUES (1, 1, 'created', now())
+        """)
     order = get_order(db, 1)
     assert order["lines"]
     with db.begin() as conn:
         config.attributes["connection"] = conn
         command.upgrade(config, "head")
     assert get_order(db, 1) == order
-    assert get_submission(db, attempt.id)["status_event_id"] is None
+    assert get_submission(db, 1)["status_event_id"] is None
+    assert get_submission(db, 1)["ingestion_type"] == "T1"
     assert submit_t1(db, ORDER).status == "duplicate"
     assert submit_status(db, raw(source="SYN-A", message_id="01")).status == "created"
     for assignment in ("order_id=NULL", "status_event_id=1", "message_type='STATUS', order_id=NULL",
                        "message_type='T1', order_id=NULL, status_event_id=1"):
         with pytest.raises(IntegrityError), db.begin() as conn:
             conn.exec_driver_sql(f"UPDATE logical_messages SET {assignment} WHERE message_type='T1'")
+
+
+def test_malformed_submission_provenance(db):
+    payload = b'{"type":'
+    with TestClient(create_app(db)) as client:
+        for kind in ("T1", "STATUS"):
+            response = client.post(f"/api/v1/submissions/{kind.lower()}", content=payload, headers=JSON)
+            assert response.status_code == 201
+            detail = client.get(response.headers["location"]).json()
+            assert detail["status"] == "parse_error"
+            assert detail["ingestion_type"] == kind
+            assert detail["message_type"] is detail["logical_message_id"] is None
+            assert client.get(f"/api/v1/artifacts/{detail['artifact_id']}").content == payload
+
+
+def test_historical_ingestion_evidence(db):
+    config = Config(str(BACKEND / "alembic.ini"))
+    with db.begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0003_status")
+        conn.exec_driver_sql("INSERT INTO source_artifacts (raw) VALUES ('{}'), ('[{}]')")
+        conn.exec_driver_sql("""
+            INSERT INTO submissions (artifact_id, status, completed_at)
+            VALUES (1, 'validation_error', now()), (1, 'validation_error', now())
+        """)
+        conn.exec_driver_sql("INSERT INTO batch_imports (artifact_id) VALUES (2)")
+        conn.exec_driver_sql("INSERT INTO batch_items VALUES (1, 0, 2, NULL)")
+        command.upgrade(config, "head")
+    assert get_submission(db, 1)["ingestion_type"] is None
+    assert get_submission(db, 2)["ingestion_type"] == "T1"
+    assert get_submission(db, 2)["message_type"] is None
+
+
+def test_trip_pagination(db):
+    # Reverse lexical order at the same instant to exercise the internal ID tie-break.
+    for i in range(51, 0, -1):
+        submit_status(db, raw(message_id=f"M{i}", event_id=f"E{i}"))
+    submit_status(db, raw(message_id="early", event_id="early", event_time="2026-03-01T09:00:00Z"))
+    with TestClient(create_app(db)) as client:
+        url = "/api/v1/transport-trips/1"
+        first = client.get(url).json()
+        assert (first["limit"], first["offset"], first["total"]) == (50, 0, 52)
+        assert len(first["events"]) == 50
+        assert [e["event_id"] for e in first["events"][:3]] == ["early", "E51", "E50"]
+        page = client.get(url + "?limit=2&offset=50").json()
+        assert (page["limit"], page["offset"], page["total"]) == (2, 50, 52)
+        assert [e["event_id"] for e in page["events"]] == ["E2", "E1"]
+        assert client.get(url + "?limit=2&offset=50").json() == page
+        assert client.get(url + "?limit=200").json()["events"] == first["events"] + page["events"]
+        assert client.get(url + "?offset=52").json()["events"] == []
+        for query in ("limit=0", "limit=-1", "limit=201", "offset=-1"):
+            assert client.get(url + "?" + query).status_code == 422

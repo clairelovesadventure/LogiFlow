@@ -8,7 +8,7 @@ def get_submission(engine: Engine, key: int) -> dict | None:
         row = conn.execute(text("""
             SELECT s.id, s.status, s.created_at, s.completed_at, s.issues, s.changes,
                    s.artifact_id, encode(a.digest, 'hex') AS sha256,
-                   s.logical_message_id, m.source, m.message_type, m.message_id, m.order_id, m.status_event_id
+                   s.ingestion_type, s.logical_message_id, m.source, m.message_type, m.message_id, m.order_id, m.status_event_id
             FROM submissions s
             JOIN source_artifacts a ON a.id = s.artifact_id
             LEFT JOIN logical_messages m ON m.id = s.logical_message_id
@@ -66,14 +66,17 @@ def get_event(engine: Engine, key: int) -> dict | None:
         return dict(event) | {"order_references": [dict(ref) for ref in refs]}
 
 
-def get_trip(engine: Engine, key: int) -> dict | None:
+def get_trip(engine: Engine, key: int, limit: int = 50, offset: int = 0) -> dict | None:
     with engine.connect() as conn:
         trip = conn.execute(text("""
-            SELECT id, source, trip_reference, created_at FROM transport_trips WHERE id=:key
+            SELECT id, source, trip_reference, created_at,
+                   (SELECT count(*) FROM transport_status_events WHERE trip_id=:key) AS total
+            FROM transport_trips WHERE id=:key
         """), {"key": key}).mappings().one_or_none()
         if trip is None:
             return None
         events = conn.execute(text(_EVENT_SELECT + """
             WHERE e.trip_id=:key ORDER BY e.event_time, e.id
-        """), {"key": key}).mappings()
-        return dict(trip) | {"events": [dict(event) for event in events]}
+            LIMIT :limit OFFSET :offset
+        """), {"key": key, "limit": limit, "offset": offset}).mappings()
+        return dict(trip) | {"limit": limit, "offset": offset, "events": [dict(event) for event in events]}

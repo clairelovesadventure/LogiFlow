@@ -53,6 +53,10 @@ order_references is an array of 0–500 objects. Each requires order_number. Mis
 
 [Revision 0003_status](../backend/migrations/versions/0003_status.py) reuses the t1_identifier domain. transport_trips is unique by (source, trip_reference) and transport_status_events by (source, event_id). Composite foreign keys enforce issuer consistency. status_order_references preserves first-accepted positions, with NULLS NOT DISTINCT uniqueness and no order foreign key. logical_messages retains (source, message_type, message_id) uniqueness and the T1 foreign key. A check requires exactly order_id for T1 or status_event_id for STATUS. Existing rows need no backfill. Downgrade refuses populated trips to protect history.
 
+[Revision 0004_ingestion_type](../backend/migrations/versions/0004_ingestion_type.py) records the requested ingestion_type in Transaction A before parsing, including T1 batch children. Historical rows use their logical message type or a T1 batch link. Unknowns stay null. Shared bytes and payload fields cannot establish the requested route. SubmissionDetail.message_type remains null without a logical message.
+
+Trip reads use PostgreSQL LIMIT and OFFSET ordered by (event_time, id) within trip_id, supported by a composite index. The total counts all events in the trip. Pagination is stable for unchanged data. Late events can shift offsets between requests.
+
 Compare the trip, event type, UTC instant, optional evidence and unordered set of scoped references within event identity. Equivalent replays return duplicate. A new message ID with the same facts adds a mapping only. A changed mapping or facts under a known message produces message_conflict first. Different facts under an existing event with a fresh message produce event_conflict. Both preserve the attempt and diagnostics without changing canonical data or reserving a new mapping.
 
 ## Relationships and evidence

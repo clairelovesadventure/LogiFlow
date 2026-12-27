@@ -32,11 +32,12 @@ def store_artifact(conn: Connection, raw: bytes) -> int:
     return artifact
 
 
-def _accept(conn: Connection, raw: bytes) -> int:
+def _accept(conn: Connection, raw: bytes, ingestion_type: str) -> int:
     artifact = store_artifact(conn, raw)
     return conn.execute(text("""
-        INSERT INTO submissions (artifact_id) VALUES (:artifact) RETURNING id
-    """), {"artifact": artifact}).scalar_one()
+        INSERT INTO submissions (artifact_id, ingestion_type)
+        VALUES (:artifact, :ingestion_type) RETURNING id
+    """), {"artifact": artifact, "ingestion_type": ingestion_type}).scalar_one()
 
 
 def _store_order(conn: Connection, order: TransportOrder) -> tuple[str, int | None]:
@@ -115,7 +116,7 @@ def _submit(
     if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError("message_too_large")
     with _transaction(engine) as conn:
-        attempt = _accept(conn, raw)
+        attempt = _accept(conn, raw, "STATUS" if is_status else "T1")
         if batch_item is not None:
             batch_id, position = batch_item
             conn.execute(text("""

@@ -29,6 +29,7 @@ class Receipt(BaseModel):
 
 class SubmissionDetail(BaseModel):
     id: int
+    ingestion_type: Literal["T1", "STATUS"] | None
     status: Literal["pending", "created", "duplicate", "conflict", "parse_error", "validation_error", "failed"]
     created_at: datetime
     completed_at: datetime | None
@@ -78,6 +79,9 @@ class TripDetail(BaseModel):
     source: str
     trip_reference: str
     created_at: datetime
+    limit: int
+    offset: int
+    total: int
     events: list[EventSummary]
 
 
@@ -219,8 +223,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return EventDetail.model_validate(found(get_event(app.state.db, resource_id(id))))
 
     @app.get("/api/v1/transport-trips/{id}", responses=reads)
-    def trip(id: str) -> TripDetail:
-        return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id))))
+    def trip(
+        id: str, limit: int = Query(50, ge=1, le=200),
+        offset: int = Query(0, ge=0, le=2**63 - 1),
+    ) -> TripDetail:
+        return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id), limit, offset)))
 
     @app.get("/api/v1/submissions/{id}", responses=reads)
     def submission(id: str) -> SubmissionDetail:

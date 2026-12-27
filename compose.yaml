@@ -1,0 +1,30 @@
+x-postgres: &postgres
+  image: postgres:16
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U logiflow -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: logiflow
+      POSTGRES_DB: logiflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports: ["127.0.0.1:${DB_PORT:-55432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  db-test:
+    <<: *postgres
+    profiles: [test]
+    environment:
+      POSTGRES_USER: logiflow
+      POSTGRES_DB: logiflow_test
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:-}
+    ports: ["127.0.0.1:${TEST_DB_PORT:-55433}:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+
+volumes:
+  pgdata:

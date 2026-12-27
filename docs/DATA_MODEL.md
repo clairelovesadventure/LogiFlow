@@ -20,7 +20,7 @@ Every structured message carries a source namespace, message ID and type. Store 
 
 ### Implemented synthetic T1 contract
 
-[process_t1](../backend/t1.py) accepts one UTF-8 JSON object as bytes. For this first contract, source identifies both the message source and order issuer. Message identity is (source, type, message_id) and order identity is (source, order_number). This simplification assumes no intermediary. Replays and conflicting versions are independently valid inputs. Persistence and cross-message enforcement are deferred.
+[process_t1](../backend/t1.py) accepts one UTF-8 JSON object as bytes. For this first contract, source identifies both the message source and order issuer. Message identity is (source, type, message_id) and order identity is (source, order_number). This simplification assumes no intermediary. Replays and conflicting versions are independently valid inputs. The persistent submission service enforces these identities across valid submissions.
 
 Required identifiers are source, message_id, order_number, supplier_code and plant_code. Require type equal to "T1" and dispatch_date as a real calendar date in exact ASCII YYYY-MM-DD form. Optional lines defaults to an empty collection. Each line requires line_number and part_number. Identifiers are nonblank strings with leading zeros preserved. Line numbers are unique by exact string equality. Reject unknown fields and duplicate JSON keys.
 
@@ -45,3 +45,11 @@ DigitalTransportFile is a derived trip view. Its completeness is independent of 
 The first schema enforces uniqueness of canonical orders by (issuer, order number) and logical messages by (source, type, message ID). Keep submission attempts, invalid parsed inputs and conflicting revisions separately so they do not consume canonical identity.
 
 Submission points to a source artifact and processing attempts. A run owns unit outcomes and diagnostics. Keep raw artifact identity distinct from message and business event identity. A proposal references target version and source evidence. Review decisions, publication versions and audit entries retain their own IDs. See [architecture](ARCHITECTURE.md) for transitions and transaction boundaries.
+
+### Implemented T1 persistence
+
+Call submit_t1(database_engine(), raw_bytes) in the backend environment. Reject inputs above 256 KiB before acceptance. Transaction A commits the SHA-256 deduplicated bytea source_artifacts row and a fresh pending submissions row. No raw decoded payload goes into JSONB. Transaction B stores structured issues and validated change evidence with the outcome, logical_messages mapping, transport_orders and transport_order_lines as applicable.
+
+At PostgreSQL READ COMMITTED isolation, a transaction-scoped advisory lock per issuer serializes identity decisions. Unique constraints protect both keys and per-order line numbers. Compare normalized source, order number, supplier, plant, date and the exact line-number to part-number mapping. Ignore encoding, field and line ordering and envelope message ID. A new message ID with identical facts records another mapping to the same order. Reused message IDs with different facts take conflict precedence over order conflicts.
+
+Conflicts preserve new bytes, issue code and changes on the submission without changing the existing mapping. Invalid and conflicting attempts reserve no new identities. Only successfully mapped messages establish comparison baselines. No revision authority or conflict resolution is implemented. A failed second transaction leaves raw evidence and attempts a separate failure update. An outage or crash can leave a pending attempt. Manual resubmission creates a new attempt and rechecks committed effects.

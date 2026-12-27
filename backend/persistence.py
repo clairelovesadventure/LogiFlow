@@ -1,0 +1,119 @@
+"""Commit raw evidence before applying one synthetic T1 business unit."""
+
+import json
+from dataclasses import asdict, dataclass
+
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from t1 import Issue, TransportOrder, process_t1
+
+
+@dataclass(frozen=True)
+class Submission:
+    id: int
+    status: str
+
+
+def _accept(conn: Connection, raw: bytes) -> int:
+    artifact = conn.scalar(text("""
+        INSERT INTO source_artifacts (raw) VALUES (:raw)
+        ON CONFLICT (digest) DO NOTHING RETURNING id
+    """), {"raw": raw})
+    if artifact is None:
+        artifact = conn.execute(text("""
+            SELECT id FROM source_artifacts WHERE digest = sha256(:raw) AND raw = :raw
+        """), {"raw": raw}).scalar_one()
+    return conn.execute(text("""
+        INSERT INTO submissions (artifact_id) VALUES (:artifact) RETURNING id
+    """), {"artifact": artifact}).scalar_one()
+
+
+def _store_order(conn: Connection, order: TransportOrder) -> tuple[str, int | None]:
+    fields = order.model_dump(exclude={"lines"})
+    # Serialize decisions across both identity keys within one issuer.
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:source))"), fields)
+    message = conn.execute(text("""
+        SELECT id, order_id FROM logical_messages
+        WHERE source=:source AND message_type=:type AND message_id=:message_id
+    """), fields).one_or_none()
+    existing = conn.execute(text("""
+        SELECT id, supplier_code, plant_code, dispatch_date FROM transport_orders
+        WHERE source=:source AND order_number=:order_number
+    """), fields).one_or_none()
+    if message and (not existing or existing.id != message.order_id):
+        return "message_conflict", None
+
+    if existing:
+        lines = conn.execute(text("""
+            SELECT line_number, part_number FROM transport_order_lines WHERE order_id=:id
+        """), {"id": existing.id})
+        same = (
+            existing.supplier_code == order.supplier_code
+            and existing.plant_code == order.plant_code
+            and existing.dispatch_date == order.dispatch_date
+            and dict(lines.all()) == {line.line_number: line.part_number for line in order.lines}
+        )
+        if not same:
+            return ("message_conflict" if message else "order_conflict"), None
+        order_id = existing.id
+    else:
+        order_id = conn.execute(text("""
+            INSERT INTO transport_orders (source, order_number, supplier_code, plant_code, dispatch_date)
+            VALUES (:source, :order_number, :supplier_code, :plant_code, :dispatch_date)
+            RETURNING id
+        """), fields).scalar_one()
+        if order.lines:
+            conn.execute(text("""
+                INSERT INTO transport_order_lines (order_id, line_number, part_number)
+                VALUES (:order_id, :line_number, :part_number)
+            """), [line.model_dump() | {"order_id": order_id} for line in order.lines])
+
+    if message:
+        return "duplicate", message.id
+    message_id = conn.execute(text("""
+        INSERT INTO logical_messages (source, message_type, message_id, order_id)
+        VALUES (:source, :type, :message_id, :order_id) RETURNING id
+    """), fields | {"order_id": order_id}).scalar_one()
+    return ("duplicate" if existing else "created"), message_id
+
+
+def submit_t1(engine: Engine, raw: bytes) -> Submission:
+    if len(raw) > 256 * 1024:
+        raise ValueError("message_too_large")
+    with engine.begin() as conn:
+        attempt = _accept(conn, raw)
+
+    try:
+        outcome = process_t1(raw)
+        with engine.begin() as conn:
+            status = outcome.status
+            issues = outcome.issues
+            message_id = None
+            if outcome.order:
+                status, message_id = _store_order(conn, outcome.order)
+                if message_id is None:
+                    issues = (Issue(status),)
+                    status = "conflict"
+            conn.execute(text("""
+                UPDATE submissions SET status=:status, logical_message_id=:message,
+                    issues=CAST(:issues AS jsonb), changes=CAST(:changes AS jsonb),
+                    completed_at=now() WHERE id=:id
+            """), {
+                "id": attempt, "status": status, "message": message_id,
+                "issues": json.dumps([asdict(issue) for issue in issues]),
+                "changes": json.dumps([asdict(change) for change in outcome.changes]),
+            })
+    except Exception as error:
+        # Never persist raw exception text or overwrite a possibly committed result.
+        try:
+            with engine.begin() as conn:
+                conn.execute(text("""
+                    UPDATE submissions SET status='failed', completed_at=now(),
+                        issues='[{"code":"processing_failed","location":[]}]'
+                    WHERE id=:id AND status='pending'
+                """), {"id": attempt})
+        except SQLAlchemyError:
+            error.add_note(f"Could not record failure for submission {attempt}")
+        raise
+    return Submission(attempt, status)

@@ -1,6 +1,6 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). The single-message T1 tests are implemented. Integration and evaluation checks remain planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1 domain and PostgreSQL persistence tests are implemented. REST and evaluation checks remain planned.
 
 ## Independent tests
 

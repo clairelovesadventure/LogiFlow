@@ -1,8 +1,12 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). T1 and STATUS domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
+
+## Synthetic ASN
+
+The [domain tests](../backend/tests/test_asn.py), [API and storage tests](../backend/tests/test_asn_postgres.py) and [transaction tests](../backend/tests/test_asn_transactions.py) cover this slice. Run the [independent sequence](../data/fixtures/asn/expected.json) against PostgreSQL. Three pieces, five pieces and replay must leave exactly two advices with separate quantities. Check mixed units line by line, including maximum precision and fractional KG. Verify original bytes before parsing, equivalent encodings, conflicting concurrent writes, unchanged assertions after a late order and creating provenance. Force a second line failure and inspect every affected table. Exercise database constraints directly and upgrade populated T1 and STATUS data.
 
 ## Implemented STATUS coverage
 

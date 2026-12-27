@@ -1,6 +1,8 @@
 """Bounded JSON decoding and identifier policy for single messages."""
 
 import json
+import re
+from datetime import date
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -122,3 +124,9 @@ def parse(raw: bytes) -> tuple[object, Issue | None]:
     if _depth_exceeded(value):
         return None, Issue("too_deep")
     return value, None
+
+
+def calendar_date(value: object) -> date:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Expected YYYY-MM-DD")
+    return date.fromisoformat(value)

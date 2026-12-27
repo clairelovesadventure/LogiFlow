@@ -4,10 +4,13 @@ import json
 from contextlib import contextmanager
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from asn import AsnOutcome, process_asn
+from asn_store import store_advice
 from message_input import MAX_MESSAGE_BYTES, Issue
 from status import process_status
 from status_store import store_event
@@ -102,21 +105,25 @@ def _transaction(db: Engine | Connection) -> Iterator[Connection]:
 def submit_t1(
     engine: Engine | Connection, raw: bytes, *, batch_item: tuple[int, int] | None = None
 ) -> Submission:
-    return _submit(engine, raw, batch_item=batch_item)
+    return _submit(engine, raw, ingestion_type="T1", batch_item=batch_item)
 
 
 def submit_status(engine: Engine, raw: bytes) -> Submission:
-    return _submit(engine, raw, is_status=True)
+    return _submit(engine, raw, ingestion_type="STATUS")
+
+
+def submit_asn(engine: Engine, raw: bytes) -> Submission:
+    return _submit(engine, raw, ingestion_type="ASN")
 
 
 def _submit(
-    engine: Engine | Connection, raw: bytes, *, is_status: bool = False,
+    engine: Engine | Connection, raw: bytes, *, ingestion_type: Literal["T1", "STATUS", "ASN"],
     batch_item: tuple[int, int] | None = None,
 ) -> Submission:
     if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError("message_too_large")
     with _transaction(engine) as conn:
-        attempt = _accept(conn, raw, "STATUS" if is_status else "T1")
+        attempt = _accept(conn, raw, ingestion_type)
         if batch_item is not None:
             batch_id, position = batch_item
             conn.execute(text("""
@@ -125,7 +132,12 @@ def _submit(
             """), {"batch": batch_id, "position": position, "attempt": attempt})
 
     try:
-        outcome = process_status(raw) if is_status else process_t1(raw)
+        if ingestion_type == "ASN":
+            outcome = process_asn(raw)
+        elif ingestion_type == "STATUS":
+            outcome = process_status(raw)
+        else:
+            outcome = process_t1(raw)
         changes = outcome.changes if isinstance(outcome, Outcome) else ()
         with _transaction(engine) as conn:
             status = outcome.status
@@ -134,6 +146,9 @@ def _submit(
             if isinstance(outcome, Outcome):
                 if outcome.order:
                     status, message_id = _store_order(conn, outcome.order)
+            elif isinstance(outcome, AsnOutcome):
+                if outcome.advice:
+                    status, message_id = store_advice(conn, outcome.advice)
             elif outcome.event:
                 status, message_id = store_event(conn, outcome.event)
             if outcome.status == "valid" and message_id is None:

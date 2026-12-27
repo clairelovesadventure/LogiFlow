@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1](backend/t1.py) and [STATUS](backend/status.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
+**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
 
 ## Local development
 
@@ -62,7 +62,7 @@ Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST re
 
 ## Local STATUS API
 
-Apply Alembic head (0004_ingestion_type) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
+Apply Alembic head (0005_asn) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/status/inputs/many.json "$api/submissions/status"
@@ -71,9 +71,21 @@ curl "$api/transport-status-events/1"
 curl "$api/transport-trips/1?limit=50&offset=0"
 ```
 
-Submission details expose ingestion_type (T1 or STATUS) even when parsing fails. Historical attempts without reliable evidence return null. The separate message_type comes only from a linked logical message and otherwise remains null.
+Submission details expose ingestion_type (T1, STATUS or ASN) even when parsing fails. Historical attempts without reliable evidence return null. The separate message_type comes only from a linked logical message and otherwise remains null.
 
 Follow Location to the submission, then status_event_id to the event and trip_id to the trip. The IDs in these URLs are database keys. Trip responses include limit (default 50, range 1–200), offset (default 0, nonnegative), total event count and the events page. Events are ordered by event time then internal ID, with original submission and artifact IDs. An offset past the last event yields an empty page. Invalid bounds return 422. Order references remain unresolved even if orders exist. The [synthetic STATUS contract](docs/DATA_MODEL.md#implemented-synthetic-status-contract) draws inspiration from the purpose of VDA 4945. Its JSON and codes are project-specific.
+
+## Local ASN API
+
+After upgrading to `0005_asn`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
+
+```sh
+curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/asn/inputs/many.json "$api/submissions/asn"
+curl "$api/submissions/1"
+curl "$api/despatch-advices/1"
+```
+
+Replace the first example ID using Location and the second using the submission’s nullable `asn_id`. The advice returns exact decimal strings, unresolved order assertions and the creating submission and artifact IDs. Replaying a submission leaves quantities unchanged. Only T1 supports batches.
 
 ## Bounded T1 batch API
 

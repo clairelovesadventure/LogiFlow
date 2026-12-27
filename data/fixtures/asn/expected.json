@@ -1,0 +1,18 @@
+[
+  ["three","created","A1",["3"]],
+  ["five","created","A2",["5"]],
+  ["three","duplicate","A1"],
+  ["encoded","duplicate","A1"],
+  ["equivalent","duplicate","A1"],
+  ["changed","conflict","advice_conflict"],
+  ["reused","conflict","message_conflict"],
+  ["retargeted","conflict","message_conflict"],
+  ["many","created","A3",["3.000","0.125","999999999999.999999"]],
+  ["reordered","duplicate","A3"],
+  ["bad-line","validation_error","invalid_quantity",["lines",1,"quantity"]],
+  ["unit","validation_error","invalid_unit",["lines",0,"unit"]],
+  ["missing","validation_error","required",["lines",0,"part_number"]],
+  ["date","validation_error","invalid_date",["dispatch_date"]],
+  ["duplicate","validation_error","duplicate_line",["lines",1,"line_number"]],
+  ["malformed","parse_error","invalid_json",[]]
+]

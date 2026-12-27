@@ -1,0 +1,1 @@
+{"source": "SYN-S", "message_id": "M1", "type": "ASN", "advice_number": "A1", "supplier_code": "003", "plant_code": "001", "dispatch_date": "2024-02-29T00:00:00Z", "lines": [{"line_number": "01", "part_number": "00-A", "quantity": "3", "unit": "PCE"}]}

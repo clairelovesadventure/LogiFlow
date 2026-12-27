@@ -1,6 +1,6 @@
 # Proposed conceptual data model
 
-The standalone T1 and STATUS contracts below are implemented. Other message contracts are synthetic proposals. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
+The standalone T1, STATUS and ASN contracts below are implemented. Other message contracts are synthetic proposals. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
 
 ## Message contracts
 
@@ -13,7 +13,7 @@ Every structured message carries a source namespace, message ID and type. Store 
 | TransportOrderLine | Parent and line number, part number. Optional collection |
 | TransportTrip | Carrier and trip reference when established. Never infer identity from supplier alone |
 | TransportStatus | Carrier and event ID, event type and event instant. Trip evidence with zero or more scoped order references and optional supplier DUNS and plant |
-| DespatchAdvice (ASN) | Supplier and advice number, plant, actual dispatch date and at least one line |
+| DespatchAdvice (ASN) | Source and advice number, plant, actual dispatch date and at least one line |
 | DespatchAdviceLine | Parent and line number, part, positive decimal quantity and unit |
 | TransportOrderConfirmation (T3, P1) | Issuer and confirmation ID, order reference and response |
 | ReconciliationFinding | Finding ID, affected versions, reason, evidence and state |
@@ -58,6 +58,18 @@ order_references is an array of 0–500 objects. Each requires order_number. Mis
 Trip reads use PostgreSQL LIMIT and OFFSET ordered by (event_time, id) within trip_id, supported by a composite index. The total counts all events in the trip. Pagination is stable for unchanged data. Late events can shift offsets between requests.
 
 Compare the trip, event type, UTC instant, optional evidence and unordered set of scoped references within event identity. Equivalent replays return duplicate. A new message ID with the same facts adds a mapping only. A changed mapping or facts under a known message produces message_conflict first. Different facts under an existing event with a fresh message produce event_conflict. Both preserve the attempt and diagnostics without changing canonical data or reserving a new mapping.
+
+### Implemented synthetic ASN contract
+
+[process_asn](../backend/asn.py) accepts one UTF-8 object under the T1 decoding and identifier limits without trimming. This independent synthetic design draws only on the purpose of VDA 4987 and claims no formal compliance. See the [multi-line example](../data/fixtures/asn/inputs/many.json).
+
+Require `source`, `message_id`, `type` equal to `ASN`, `advice_number`, `supplier_code`, `plant_code`, an actual `dispatch_date` in strict YYYY-MM-DD form and 1–500 `lines`. Optional nullable `shipment_number`, `delivery_number`, `delivery_note_number` and `supplier_duns` are independent identifiers. Reject duplicate keys, unknown fields and duplicate line numbers.
+
+Each line requires `line_number`, `part_number`, `quantity` and `unit`. Use a positive decimal string with 1–12 ASCII integer digits and an optional decimal point followed by 1–6 digits. Signs, spaces, exponents, JSON numbers and nonfinite values fail validation. PCE requires whole pieces (including "3.000"). KG allows fractions. These are reported actual despatches. Plans, promises and goods receipts are separate facts. No conversion or summation occurs.
+
+A line may contain one `order_reference` with required `order_number` and nullable or omitted `order_source` and `line_number`. Missing scope stays unknown. The three assertion columns on the line have no T1 foreign key. A later T1 leaves them unresolved.
+
+[Revision 0005_asn](../backend/migrations/versions/0005_asn.py) keys advices by (source, advice_number) and lines by (asn_id, line_number). PostgreSQL NUMERIC without a declared precision or scale with explicit magnitude, scale and unit checks preserves Python Decimal values without rounding. The first accepted position determines display order. Replay compares all header facts and line facts by number, ignoring encoding, line order and decimal scale. A fresh message ID with equal facts adds only a mapping. A reused (source, type, message_id) with inconsistent facts or a different advice yields message_conflict. Changed facts for an existing advice with a fresh message ID yield advice_conflict. Neither conflict replaces facts or reserves a fresh identity. Each logical message references exactly one issuer-consistent target of its type. Downgrade refuses any ASN submission or canonical advice.
 
 ## Relationships and evidence
 

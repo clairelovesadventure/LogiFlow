@@ -8,7 +8,8 @@ def get_submission(engine: Engine, key: int) -> dict | None:
         row = conn.execute(text("""
             SELECT s.id, s.status, s.created_at, s.completed_at, s.issues, s.changes,
                    s.artifact_id, encode(a.digest, 'hex') AS sha256,
-                   s.ingestion_type, s.logical_message_id, m.source, m.message_type, m.message_id, m.order_id, m.status_event_id
+                   s.ingestion_type, s.logical_message_id, m.source, m.message_type, m.message_id,
+                   m.order_id, m.status_event_id, m.asn_id
             FROM submissions s
             JOIN source_artifacts a ON a.id = s.artifact_id
             LEFT JOIN logical_messages m ON m.id = s.logical_message_id
@@ -80,3 +81,28 @@ def get_trip(engine: Engine, key: int, limit: int = 50, offset: int = 0) -> dict
             LIMIT :limit OFFSET :offset
         """), {"key": key, "limit": limit, "offset": offset}).mappings()
         return dict(trip) | {"limit": limit, "offset": offset, "events": [dict(event) for event in events]}
+
+
+def get_advice(engine: Engine, key: int) -> dict | None:
+    with engine.connect() as conn:
+        row = conn.execute(text("""
+            SELECT a.id, a.created_at, a.source, a.advice_number, a.supplier_code, a.plant_code,
+                   a.dispatch_date, a.shipment_number, a.delivery_number, a.delivery_note_number,
+                   a.supplier_duns, m.message_id, m.message_type, m.id AS logical_message_id,
+                   s.id AS submission_id, s.artifact_id
+            FROM despatch_advices a
+            JOIN logical_messages m ON m.asn_id = a.id
+            JOIN submissions s ON s.logical_message_id = m.id AND s.status = 'created'
+            WHERE a.id=:key
+        """), {"key": key}).mappings().one_or_none()
+        if row is None:
+            return None
+        lines = conn.execute(text("""
+            SELECT line_number, part_number, CAST(quantity AS text) AS quantity, unit,
+                   CASE WHEN order_number IS NOT NULL THEN json_build_object(
+                       'order_number', order_number, 'order_source', order_source,
+                       'line_number', order_line_number
+                   ) END AS order_reference
+            FROM despatch_advice_lines WHERE asn_id=:key ORDER BY position
+        """), {"key": key}).mappings()
+        return dict(row) | {"lines": [dict(line) for line in lines]}

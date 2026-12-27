@@ -1,6 +1,5 @@
 """Single-message synthetic Transport Order processing."""
 
-import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -8,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from message_input import (
-    Change, Identifier, Issue, VALIDATION_CODES, check_text, parse, text_error,
+    Change, Identifier, Issue, VALIDATION_CODES, calendar_date, check_text, parse, text_error,
 )
 
 
@@ -58,12 +57,7 @@ class TransportOrder(BaseModel):
             seen.add(line.line_number)
         return lines
 
-    @field_validator("dispatch_date", mode="before")
-    @classmethod
-    def calendar_date(cls, value: object) -> date:
-        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-            raise ValueError("Expected YYYY-MM-DD")
-        return date.fromisoformat(value)
+    _date = field_validator("dispatch_date", mode="before")(calendar_date)
 
 
 @dataclass(frozen=True)

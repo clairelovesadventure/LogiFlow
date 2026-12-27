@@ -13,11 +13,12 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from asn import AssertedOrder
 from batch_input import MAX_BATCH_BYTES
 from batches import BatchBusy, get_batch, get_items, submit_batch
 from database import database_engine
-from persistence import Submission, submit_status, submit_t1
-from queries import get_artifact, get_event, get_order, get_submission, get_trip
+from persistence import Submission, submit_asn, submit_status, submit_t1
+from queries import get_advice, get_artifact, get_event, get_order, get_submission, get_trip
 from status import OrderReference
 from message_input import MAX_MESSAGE_BYTES, Change, Issue
 
@@ -29,7 +30,7 @@ class Receipt(BaseModel):
 
 class SubmissionDetail(BaseModel):
     id: int
-    ingestion_type: Literal["T1", "STATUS"] | None
+    ingestion_type: Literal["T1", "STATUS", "ASN"] | None
     status: Literal["pending", "created", "duplicate", "conflict", "parse_error", "validation_error", "failed"]
     created_at: datetime
     completed_at: datetime | None
@@ -43,6 +44,7 @@ class SubmissionDetail(BaseModel):
     message_id: str | None
     order_id: int | None
     status_event_id: int | None
+    asn_id: int | None
 
 
 class EventSummary(BaseModel):
@@ -99,6 +101,32 @@ class OrderDetail(BaseModel):
     plant_code: str
     dispatch_date: date
     lines: list[Line]
+    submission_id: int
+    artifact_id: int
+    logical_message_id: int
+    message_id: str
+    message_type: str
+
+
+class AdviceLineDetail(Line):
+    quantity: str
+    unit: Literal["PCE", "KG"]
+    order_reference: AssertedOrder | None
+
+
+class AdviceDetail(BaseModel):
+    id: int
+    created_at: datetime
+    source: str
+    advice_number: str
+    supplier_code: str
+    plant_code: str
+    dispatch_date: date
+    shipment_number: str | None
+    delivery_number: str | None
+    delivery_note_number: str | None
+    supplier_duns: str | None
+    lines: list[AdviceLineDetail]
     submission_id: int
     artifact_id: int
     logical_message_id: int
@@ -217,6 +245,15 @@ def create_app(engine: Engine | None = None) -> FastAPI:
               responses=submission_responses, openapi_extra=raw_body)
     async def status_submit(request: Request, response: Response) -> Receipt:
         return await accept(request, response, submit_status)
+
+    @app.post("/api/v1/submissions/asn", status_code=201,
+              responses=submission_responses, openapi_extra=raw_body)
+    async def asn_submit(request: Request, response: Response) -> Receipt:
+        return await accept(request, response, submit_asn)
+
+    @app.get("/api/v1/despatch-advices/{id}", responses=reads)
+    def advice(id: str) -> AdviceDetail:
+        return AdviceDetail.model_validate(found(get_advice(app.state.db, resource_id(id))))
 
     @app.get("/api/v1/transport-status-events/{id}", responses=reads)
     def event(id: str) -> EventDetail:

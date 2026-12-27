@@ -1,6 +1,6 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. Local T1 and STATUS ingestion are implemented. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion are implemented. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
@@ -10,9 +10,13 @@ Synchronous GET handlers use [read queries](../backend/queries.py) in worker thr
 
 ## Single STATUS submissions
 
-T1 and STATUS share streamed acceptance, bounded decoding, transaction handling and diagnostic storage. Separate routes select the domain validator before interpreting the payload. Transaction A commits the exact artifact and pending submission. Transaction B uses the existing PostgreSQL transaction advisory lock per source and [STATUS writer](../backend/status_store.py). This serializes decisions across both message types for one source. It limits same-source throughput while keeping conflicting writes deterministic under READ COMMITTED.
+T1, STATUS and ASN share streamed acceptance, bounded decoding, transaction handling and diagnostic storage. Separate routes select the domain validator before interpreting the payload. Transaction A commits the exact artifact and pending submission. Transaction B uses the existing PostgreSQL transaction advisory lock per source and [STATUS writer](../backend/status_store.py). This serializes decisions across all three message types for one source. It limits same-source throughput while keeping conflicting writes deterministic under READ COMMITTED.
 
 Check both identities before creating a trip. A new trip, event, required reference rows, message mapping and outcome commit together. A write failure rolls them back and triggers a separate best-effort failure update. Event and trip reads follow the creating submission for provenance. Replays retain separate submission histories. Order assertions remain in Silver without matching or publication.
+
+## Single ASN submissions
+
+Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching and reconciliation remain deferred.
 
 ## Bounded T1 batches
 

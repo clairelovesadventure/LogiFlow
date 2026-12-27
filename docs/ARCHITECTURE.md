@@ -1,12 +1,18 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. The local T1 slice is implemented. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1 and STATUS ingestion are implemented. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
 [The factory](../backend/api.py) creates an engine at startup and disposes it at shutdown. An injected engine stays caller-owned. POST counts streamed bytes before buffering each chunk and bypasses framework JSON decoding. A worker runs the existing submit_t1 pipeline, including process_t1, preserving independent acceptance and business transactions under ADR-008 and ADR-009.
 
 Synchronous GET handlers use [read queries](../backend/queries.py) in worker threads. Submission reads join optional logical message metadata without interpreting raw input. Order provenance follows the creating submission even after replay. Artifact reads return stored bytes directly. See the [local contract](../README.md#local-t1-api).
+
+## Single STATUS submissions
+
+T1 and STATUS share streamed acceptance, bounded decoding, transaction handling and diagnostic storage. Separate routes select the domain validator before interpreting the payload. Transaction A commits the exact artifact and pending submission. Transaction B uses the existing PostgreSQL transaction advisory lock per source and [STATUS writer](../backend/status_store.py). This serializes decisions across both message types for one source. It limits same-source throughput while keeping conflicting writes deterministic under READ COMMITTED.
+
+Check both identities before creating a trip. A new trip, event, required reference rows, message mapping and outcome commit together. A write failure rolls them back and triggers a separate best-effort failure update. Event and trip reads follow the creating submission for provenance. Replays retain separate submission histories. Order assertions remain in Silver without matching or publication.
 
 ## Bounded T1 batches
 

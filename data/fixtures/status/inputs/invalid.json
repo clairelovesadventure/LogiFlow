@@ -1,0 +1,1 @@
+{"source":"SYN-C","message_id":"M1","type":"STATUS","event_id":"E1","trip_reference":"T1","event_type":"PICKUP","event_time":"2026-03-01T10:00:00","order_references":[{"order_number":"001","order_source":"SYN-O"}]}

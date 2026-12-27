@@ -1,23 +1,25 @@
-"""Local HTTP boundary for synthetic T1 submissions and batches."""
+"""Local HTTP boundary for synthetic submissions and batches."""
 
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from batch_input import MAX_BATCH_BYTES
 from batches import BatchBusy, get_batch, get_items, submit_batch
 from database import database_engine
-from persistence import submit_t1
-from queries import get_artifact, get_order, get_submission
-from t1 import MAX_MESSAGE_BYTES, Change, Issue
+from persistence import Submission, submit_status, submit_t1
+from queries import get_artifact, get_event, get_order, get_submission, get_trip
+from status import OrderReference
+from message_input import MAX_MESSAGE_BYTES, Change, Issue
 
 
 class Receipt(BaseModel):
@@ -39,6 +41,44 @@ class SubmissionDetail(BaseModel):
     message_type: str | None
     message_id: str | None
     order_id: int | None
+    status_event_id: int | None
+
+
+class EventSummary(BaseModel):
+    id: int
+    event_id: str
+    event_type: str
+    event_time: datetime
+    received_at: datetime
+    message_id: str
+    message_type: str
+    logical_message_id: int
+    submission_id: int
+    artifact_id: int
+
+    @field_validator("event_time")
+    @classmethod
+    def utc_time(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
+class EventDetail(EventSummary):
+    source: str
+    created_at: datetime
+    trip_id: int
+    trip_reference: str
+    shipment_number: str | None
+    supplier_duns: str | None
+    plant_code: str | None
+    order_references: list[OrderReference]
+
+
+class TripDetail(BaseModel):
+    id: int
+    source: str
+    trip_reference: str
+    created_at: datetime
+    events: list[EventSummary]
 
 
 class Line(BaseModel):
@@ -133,7 +173,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             if engine is None:
                 await run_in_threadpool(db.dispose)
 
-    app = FastAPI(title="LogiFlow T1", lifespan=lifespan)
+    app = FastAPI(title="LogiFlow", lifespan=lifespan)
 
     @app.exception_handler(RequestError)
     async def request_error(request: Request, exc: RequestError):
@@ -146,23 +186,41 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     errors = {503: {"model": Error}}
     reads = errors | {404: {"model": Error}}
 
-    @app.post(
-        "/api/v1/submissions/t1", status_code=201,
-        responses=errors | {
-            201: {"headers": {"Location": {"schema": {"type": "string"}}}},
-            413: {"model": Error},
-            415: {"model": Error},
-        },
-        openapi_extra={"requestBody": {
-            "description": "Raw T1 JSON, up to 256 KiB",
-            "content": {"application/json": {"schema": {}}},
-        }},
-    )
-    async def submit(request: Request, response: Response) -> Receipt:
+    submission_responses = errors | {
+        201: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        413: {"model": Error},
+        415: {"model": Error},
+    }
+    raw_body = {"requestBody": {
+        "description": "Raw JSON, up to 256 KiB",
+        "content": {"application/json": {"schema": {}}},
+    }}
+
+    async def accept(
+        request: Request, response: Response, service: Callable[[Engine, bytes], Submission],
+    ) -> Receipt:
         raw = await raw_message(request)
-        result = await run_in_threadpool(submit_t1, app.state.db, raw)
+        result = await run_in_threadpool(service, app.state.db, raw)
         response.headers["Location"] = f"/api/v1/submissions/{result.id}"
         return Receipt(id=result.id, status=result.status)
+
+    @app.post("/api/v1/submissions/t1", status_code=201,
+              responses=submission_responses, openapi_extra=raw_body)
+    async def submit(request: Request, response: Response) -> Receipt:
+        return await accept(request, response, submit_t1)
+
+    @app.post("/api/v1/submissions/status", status_code=201,
+              responses=submission_responses, openapi_extra=raw_body)
+    async def status_submit(request: Request, response: Response) -> Receipt:
+        return await accept(request, response, submit_status)
+
+    @app.get("/api/v1/transport-status-events/{id}", responses=reads)
+    def event(id: str) -> EventDetail:
+        return EventDetail.model_validate(found(get_event(app.state.db, resource_id(id))))
+
+    @app.get("/api/v1/transport-trips/{id}", responses=reads)
+    def trip(id: str) -> TripDetail:
+        return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id))))
 
     @app.get("/api/v1/submissions/{id}", responses=reads)
     def submission(id: str) -> SubmissionDetail:

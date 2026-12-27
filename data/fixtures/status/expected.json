@@ -1,0 +1,16 @@
+[
+  ["one", "created", "E1", "2026-03-01T10:00:00Z", [["001","SYN-O"]]],
+  ["one", "duplicate"],
+  ["encoded", "duplicate"],
+  ["offset", "duplicate"],
+  ["changed", "conflict", "event_conflict"],
+  ["reused", "conflict", "message_conflict"],
+  ["many", "created", "E2", "2026-03-01T11:00:00Z", [["001","SYN-O"],["001","SYN-P"],["001",null]]],
+  ["reordered", "duplicate"],
+  ["unknown", "created", "E3", "2026-03-01T12:00:00Z", [["002",null]]],
+  ["before", "created", "E4", "2026-03-02T10:00:00Z", [["003","SYN-O"]]],
+  ["invalid", "validation_error", "invalid_event_time", ["event_time"]],
+  ["duplicate", "validation_error", "duplicate_reference", ["order_references",1]],
+  ["missing", "validation_error", "required", ["event_id"]],
+  ["malformed", "parse_error", "invalid_json", []]
+]

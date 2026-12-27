@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from batch_input import MAX_BATCH_BYTES, scan_batch
 from persistence import store_artifact, submit_t1
-from t1 import MAX_MESSAGE_BYTES
+from message_input import MAX_MESSAGE_BYTES
 
 
 class BatchBusy(Exception):

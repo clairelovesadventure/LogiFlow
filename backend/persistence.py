@@ -1,4 +1,4 @@
-"""Commit raw evidence before applying one synthetic T1 business unit."""
+"""Commit raw evidence before applying one synthetic business unit."""
 
 import json
 from contextlib import contextmanager
@@ -8,7 +8,10 @@ from dataclasses import asdict, dataclass
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from t1 import MAX_MESSAGE_BYTES, Issue, TransportOrder, process_t1
+from message_input import MAX_MESSAGE_BYTES, Issue
+from status import process_status
+from status_store import store_event
+from t1 import Outcome, TransportOrder, process_t1
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,17 @@ def _transaction(db: Engine | Connection) -> Iterator[Connection]:
 def submit_t1(
     engine: Engine | Connection, raw: bytes, *, batch_item: tuple[int, int] | None = None
 ) -> Submission:
+    return _submit(engine, raw, batch_item=batch_item)
+
+
+def submit_status(engine: Engine, raw: bytes) -> Submission:
+    return _submit(engine, raw, is_status=True)
+
+
+def _submit(
+    engine: Engine | Connection, raw: bytes, *, is_status: bool = False,
+    batch_item: tuple[int, int] | None = None,
+) -> Submission:
     if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError("message_too_large")
     with _transaction(engine) as conn:
@@ -110,16 +124,20 @@ def submit_t1(
             """), {"batch": batch_id, "position": position, "attempt": attempt})
 
     try:
-        outcome = process_t1(raw)
+        outcome = process_status(raw) if is_status else process_t1(raw)
+        changes = outcome.changes if isinstance(outcome, Outcome) else ()
         with _transaction(engine) as conn:
             status = outcome.status
             issues = outcome.issues
             message_id = None
-            if outcome.order:
-                status, message_id = _store_order(conn, outcome.order)
-                if message_id is None:
-                    issues = (Issue(status),)
-                    status = "conflict"
+            if isinstance(outcome, Outcome):
+                if outcome.order:
+                    status, message_id = _store_order(conn, outcome.order)
+            elif outcome.event:
+                status, message_id = store_event(conn, outcome.event)
+            if outcome.status == "valid" and message_id is None:
+                issues = (Issue(status),)
+                status = "conflict"
             conn.execute(text("""
                 UPDATE submissions SET status=:status, logical_message_id=:message,
                     issues=CAST(:issues AS jsonb), changes=CAST(:changes AS jsonb),
@@ -127,7 +145,7 @@ def submit_t1(
             """), {
                 "id": attempt, "status": status, "message": message_id,
                 "issues": json.dumps([asdict(issue) for issue in issues]),
-                "changes": json.dumps([asdict(change) for change in outcome.changes]),
+                "changes": json.dumps([asdict(change) for change in changes]),
             })
     except Exception as error:
         # Never persist raw exception text or overwrite a possibly committed result.

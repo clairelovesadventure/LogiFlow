@@ -1,4 +1,4 @@
-"""Read persisted T1 evidence without rerunning processing."""
+"""Read persisted evidence without rerunning processing."""
 
 from sqlalchemy import Engine, text
 
@@ -8,7 +8,7 @@ def get_submission(engine: Engine, key: int) -> dict | None:
         row = conn.execute(text("""
             SELECT s.id, s.status, s.created_at, s.completed_at, s.issues, s.changes,
                    s.artifact_id, encode(a.digest, 'hex') AS sha256,
-                   s.logical_message_id, m.source, m.message_type, m.message_id, m.order_id
+                   s.logical_message_id, m.source, m.message_type, m.message_id, m.order_id, m.status_event_id
             FROM submissions s
             JOIN source_artifacts a ON a.id = s.artifact_id
             LEFT JOIN logical_messages m ON m.id = s.logical_message_id
@@ -40,3 +40,40 @@ def get_order(engine: Engine, key: int) -> dict | None:
 def get_artifact(engine: Engine, key: int) -> bytes | None:
     with engine.connect() as conn:
         return conn.scalar(text("SELECT raw FROM source_artifacts WHERE id = :key"), {"key": key})
+
+
+_EVENT_SELECT = """
+    SELECT e.id, e.event_id, e.event_type, e.event_time, e.created_at, e.source,
+           e.trip_id, t.trip_reference, e.shipment_number, e.supplier_duns, e.plant_code,
+           m.message_id, m.message_type, m.id AS logical_message_id,
+           s.id AS submission_id, s.created_at AS received_at, s.artifact_id
+    FROM transport_status_events e
+    JOIN transport_trips t ON e.trip_id = t.id
+    JOIN logical_messages m ON m.status_event_id = e.id
+    JOIN submissions s ON s.logical_message_id = m.id AND s.status = 'created'
+"""
+
+
+def get_event(engine: Engine, key: int) -> dict | None:
+    with engine.connect() as conn:
+        event = conn.execute(text(_EVENT_SELECT + " WHERE e.id=:key"), {"key": key}).mappings().one_or_none()
+        if event is None:
+            return None
+        refs = conn.execute(text("""
+            SELECT order_number, order_source FROM status_order_references
+            WHERE status_event_id=:key ORDER BY position
+        """), {"key": key}).mappings()
+        return dict(event) | {"order_references": [dict(ref) for ref in refs]}
+
+
+def get_trip(engine: Engine, key: int) -> dict | None:
+    with engine.connect() as conn:
+        trip = conn.execute(text("""
+            SELECT id, source, trip_reference, created_at FROM transport_trips WHERE id=:key
+        """), {"key": key}).mappings().one_or_none()
+        if trip is None:
+            return None
+        events = conn.execute(text(_EVENT_SELECT + """
+            WHERE e.trip_id=:key ORDER BY e.event_time, e.id
+        """), {"key": key}).mappings()
+        return dict(trip) | {"events": [dict(event) for event in events]}

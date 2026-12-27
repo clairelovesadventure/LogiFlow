@@ -1,8 +1,14 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). T1 domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1 and STATUS domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
+
+## Implemented STATUS coverage
+
+Run the [manual sequence](../data/fixtures/status/expected.json) in order against one fresh schema. Each row lists input stem and outcome followed by event ID, UTC time and scoped pairs for creations or diagnostic code and optional path for failures. Repeating one uses the same bytes. reordered adds a new logical message.
+
+[Domain tests](../backend/tests/test_status.py) cover strict timestamps, immutable values, identifier safety and cardinality. [PostgreSQL and HTTP tests](../backend/tests/test_status_postgres.py) exercise the fixture sequence, concurrent writes, rollback on the second reference, provenance and an upgrade from populated T1 storage. The before case verifies unchanged assertions after a later T1. Established links in the following table belong to future matching tests.
 
 ## Independent tests
 

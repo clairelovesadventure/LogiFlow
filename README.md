@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1 processing](backend/t1.py), [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
+**Current state** — Synthetic [T1](backend/t1.py) and [STATUS](backend/status.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
 
 ## Local development
 
@@ -59,6 +59,19 @@ POST accepts one application/json message through 256 KiB inclusive, with absent
 GET returns 200 with submission evidence, canonical order JSON or unchanged application/octet-stream bytes. Submission reads may also show pending or failed after interrupted processing. Missing logical links are null. Retrieval does not establish Gold eligibility.
 
 Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
+
+## Local STATUS API
+
+Apply Alembic head (0003_status) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
+
+```sh
+curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/status/inputs/many.json "$api/submissions/status"
+curl "$api/submissions/1"
+curl "$api/transport-status-events/1"
+curl "$api/transport-trips/1"
+```
+
+Follow Location to the submission, then status_event_id to the event and trip_id to the trip. The IDs in these URLs are database keys. Each trip lists its events in event-time order with original submission and artifact IDs. Order references remain unresolved even if orders exist. The [synthetic STATUS contract](docs/DATA_MODEL.md#implemented-synthetic-status-contract) draws inspiration from the purpose of VDA 4945. Its JSON and codes are project-specific.
 
 ## Bounded T1 batch API
 

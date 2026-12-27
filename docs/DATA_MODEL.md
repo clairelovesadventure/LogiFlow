@@ -1,6 +1,6 @@
 # Proposed conceptual data model
 
-The standalone T1 contract below is implemented. Other message contracts are synthetic proposals. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
+The standalone T1 and STATUS contracts below are implemented. Other message contracts are synthetic proposals. See [field provenance](DOMAIN_RESEARCH.md). Entities describe responsibilities before physical schema design.
 
 ## Message contracts
 
@@ -29,6 +29,31 @@ Only SYN-A.order-trim.v1 strips outer whitespace from order_number for source SY
 Before normalization, check all decoded JSON keys and string values, including nested lines. Reject NUL (nul_character), unpaired surrogates (invalid_unicode) and excessive text (text_too_long). Report an unsafe key at its containing object. Preserve valid Unicode. The synthetic T1 project additionally limits every identifier, including line and part numbers, to **128 UTF-8 bytes** before trimming (identifier_too_long). This is a project choice, independent of VDA requirements. These checks stop at the first violation without truncation, replacement or transformation evidence.
 
 The outcome status is parse_error for decoding, JSON syntax, duplicate keys, depth or message size failures, validation_error for schema and business failures, or valid with an immutable order. Only valid outcomes carry an order. Issue locations use field names and zero-based indexes, with an empty path for the document root. See [manual inputs](../data/fixtures/t1/inputs/valid.json) and [independent expectations](../data/fixtures/t1/expected.json). Valid cases list status, order number and plant. Errors list status, code and path.
+
+### Implemented synthetic STATUS contract
+
+[process_status](../backend/status.py) accepts one UTF-8 JSON object under the T1 byte, depth, text, identifier and duplicate-key limits. No trimming or case conversion applies. Unknown fields fail validation. This independent design takes inspiration from VDA 4945's purpose only. No formal VDA field, code or JSON mapping is claimed.
+
+```json
+{
+  "source": "SYN-C", "message_id": "M1", "type": "STATUS",
+  "event_id": "E1", "trip_reference": "T1", "event_type": "PICKUP",
+  "event_time": "2026-03-01T12:00:00+02:00",
+  "order_references": [{"order_number": "001", "order_source": "SYN-O"}]
+}
+```
+
+All top-level fields shown are required. The issuer source (typically a synthetic carrier) scopes both event_id and trip_reference independently. Allowed event_type values are PICKUP, IN_TRANSIT and ARRIVED. No event sequence is inferred or enforced. Optional nullable identifiers shipment_number, supplier_duns and plant_code record evidence on the event.
+
+Use ISO 8601 `YYYY-MM-DDTHH:MM:SS[.ffffff]` with uppercase Z or a signed HH:MM offset. Use ASCII digits and one to six digits when fractions are present. Calendar dates and clock times must be valid. The normalized instant must fit Python's UTC datetime range. The example represents 10:00 UTC. Submission created_at records system receipt independently. The artifact retains the original representation.
+
+order_references is an array of 0–500 objects. Each requires order_number. Missing or null order_source means unknown, even when source is known. Each (order_number, order_source) pair must be unique, including unknown scope. Equal numbers in different scopes are independent. References require no existing orders. A later order submission leaves these assertions unchanged.
+
+### STATUS storage and replay
+
+[Revision 0003_status](../backend/migrations/versions/0003_status.py) reuses the t1_identifier domain. transport_trips is unique by (source, trip_reference) and transport_status_events by (source, event_id). Composite foreign keys enforce issuer consistency. status_order_references preserves first-accepted positions, with NULLS NOT DISTINCT uniqueness and no order foreign key. logical_messages retains (source, message_type, message_id) uniqueness and the T1 foreign key. A check requires exactly order_id for T1 or status_event_id for STATUS. Existing rows need no backfill. Downgrade refuses populated trips to protect history.
+
+Compare the trip, event type, UTC instant, optional evidence and unordered set of scoped references within event identity. Equivalent replays return duplicate. A new message ID with the same facts adds a mapping only. A changed mapping or facts under a known message produces message_conflict first. Different facts under an existing event with a fresh message produce event_conflict. Both preserve the attempt and diagnostics without changing canonical data or reserving a new mapping.
 
 ## Relationships and evidence
 

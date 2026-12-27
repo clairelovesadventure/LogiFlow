@@ -4,6 +4,21 @@ LogiFlow is an independent learning and portfolio project for traceable business
 
 **Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
 
+## Generate a synthetic dataset
+
+From the repository root with Python 3.12 and uv, choose a fresh dataset ID. Generation uses only the standard library and runs without PostgreSQL.
+
+```sh
+cd backend
+uv run --locked python -m synthetic ../data/configs/tiny-development.json run01
+uv run --locked python -m synthetic ../data/configs/demo-development.json run02
+uv run --locked pytest -q tests/test_synthetic.py
+```
+
+[Configurations](data/configs/) cover Tiny (30 instances) and Demo (300) for development and held-out splits. Rerun the same configuration with another ID to reproduce identical files. Existing destinations are refused. Only give processing the contents of `data/generated/run01/`. Follow `arrival.json` in order and POST each file unchanged to its indicated route as application/json. Keep `data/private/` and `data/ground_truth/` separate.
+
+All distributions are synthetic experimental choices. They do not represent measured VW distributions. See the [scenario and fault contract](docs/SYNTHETIC_DATA_SPEC.md) before using held-out data.
+
 ## Local development
 
 Use Python 3.12, uv and Docker Compose. From the repository root, copy .env.example to .env if absent and set distinct local passwords. Keep .env private. Compose reads it automatically. Pass it to uv for Python commands.

@@ -1,6 +1,6 @@
 # Vertical slices
 
-The T1 prerequisite and local slices 1–5 are implemented. Subsequent slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+The T1 prerequisite and local slices 1–6 are implemented. Subsequent slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
 
 ## P0 core platform
 
@@ -26,7 +26,7 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 | 3 | Implemented — Bounded T1 JSON arrays preserve independent successes. CSV remains in slice 10 | FR-ING-002, NFR-REL-001, NFR-PERF-001 |
 | 4 | Implemented — Synthetic STATUS events retain UTC event time, separate receipt time, trip provenance and unresolved order references | FR-ING-001, FR-VAL-001 |
 | 5 | Implemented — ASN lines and unresolved assertions persist atomically. Replays preserve exact despatched quantities | FR-IDM-001, NFR-REL-001 |
-| 6 | Extend the generator as contracts stabilize. Seeded clean scenarios reproduce with isolated truth | FR-SYN-001, NFR-REP-001 |
+| 6 | Implemented — Tiny and Demo reproduce T1, STATUS and ASN scenarios with isolated labels, exact fault counts and disjoint splits | FR-SYN-001, NFR-REP-001 |
 | 7 | Exact scoped links resolve, including late arrivals | FR-MAT-001 |
 | 8 | A derived trip view groups multiple orders and ASNs | FR-DTF-001 |
 | 9 | Quantities reconcile and eligible facts publish with audit | FR-REC-001, FR-PUB-001, FR-LIN-001 |

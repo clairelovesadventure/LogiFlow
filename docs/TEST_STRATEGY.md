@@ -4,6 +4,14 @@ Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, 
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
 
+## Synthetic generator
+
+Run `cd backend && uv run --locked pytest -q tests/test_synthetic.py` without a database. [Generator tests](../backend/tests/test_synthetic.py) regenerate all four profiles and splits in temporary directories, compare bytes and recompute SHA-256 digests. A pinned Tiny development manifest digest detects drift across runs. Review any change to the experiment contract and version it before updating that expectation.
+
+Tests use production validators only as contract checks. They independently check graph references, per-line quantity totals, replay bytes, delayed targets, contradiction evidence, invalid issue paths, file and manifest allowlists, seed separation, disjoint populations and structural variants. They also exercise impossible counts, traversal, symlinks and existing destinations. Manual fixtures remain independent.
+
+Use only the generated input subtree during ingestion. Directory separation and ignore rules do not enforce permissions against the same operating system user. Before future scoring, isolate the processor from configs, private manifests and labels, freeze predictions and verify checksums with a separate evaluator. No scoring is implemented.
+
 ## Synthetic ASN
 
 The [domain tests](../backend/tests/test_asn.py), [API and storage tests](../backend/tests/test_asn_postgres.py) and [transaction tests](../backend/tests/test_asn_transactions.py) cover this slice. Run the [independent sequence](../data/fixtures/asn/expected.json) against PostgreSQL. Three pieces, five pieces and replay must leave exactly two advices with separate quantities. Check mixed units line by line, including maximum precision and fractional KG. Verify original bytes before parsing, equivalent encodings, conflicting concurrent writes, unchanged assertions after a late order and creating provenance. Force a second line failure and inspect every affected table. Exercise database constraints directly and upgrade populated T1 and STATUS data.

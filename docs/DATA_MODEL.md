@@ -67,9 +67,29 @@ Require `source`, `message_id`, `type` equal to `ASN`, `advice_number`, `supplie
 
 Each line requires `line_number`, `part_number`, `quantity` and `unit`. Use a positive decimal string with 1–12 ASCII integer digits and an optional decimal point followed by 1–6 digits. Signs, spaces, exponents, JSON numbers and nonfinite values fail validation. PCE requires whole pieces (including "3.000"). KG allows fractions. These are reported actual despatches. Plans, promises and goods receipts are separate facts. No conversion or summation occurs.
 
-A line may contain one `order_reference` with required `order_number` and nullable or omitted `order_source` and `line_number`. Missing scope stays unknown. The three assertion columns on the line have no T1 foreign key. A later T1 leaves them unresolved.
+A line may contain one `order_reference` with required `order_number` and nullable or omitted `order_source` and `line_number`. Missing scope stays unknown. The three assertion columns on the line have no T1 foreign key. A later T1 can change a separate decision while the original assertion stays intact.
 
 [Revision 0005_asn](../backend/migrations/versions/0005_asn.py) keys advices by (source, advice_number) and lines by (asn_id, line_number). PostgreSQL NUMERIC without a declared precision or scale with explicit magnitude, scale and unit checks preserves Python Decimal values without rounding. The first accepted position determines display order. Replay compares all header facts and line facts by number, ignoring encoding, line order and decimal scale. A fresh message ID with equal facts adds only a mapping. A reused (source, type, message_id) with inconsistent facts or a different advice yields message_conflict. Changed facts for an existing advice with a fresh message ID yield advice_conflict. Neither conflict replaces facts or reserves a fresh identity. Each logical message references exactly one issuer-consistent target of its type. Downgrade refuses any ASN submission or canonical advice.
+
+## Exact matching policy
+
+The ADR-014 baseline `exact.v1` uses exact canonical strings, including leading zeros. Each STATUS reference independently targets one TransportOrder by (order_source, order_number). Each ASN line independently targets one TransportOrderLine by that pair plus the asserted order line number. Multiple despatches or lines can cite the same target. Zero STATUS references yield zero decisions. Every ASN line receives a decision, even without an assertion.
+
+| Condition in precedence order | Outcome | Reason |
+|---|---|---|
+| No order assertion | unmatched | missing_order_reference |
+| Unknown issuer | unmatched | missing_order_source |
+| ASN assertion lacks a line number | unmatched | missing_order_line_number |
+| Complete key, order absent | pending | order_not_found |
+| Order present, requested line absent | conflict | order_line_not_found |
+| Comparable evidence disagrees | conflict | supplier_mismatch, part_mismatch or plant_mismatch |
+| Exact key and compatible evidence | matched | exact_reference |
+
+Never default the issuer to the sender. Compare plant on STATUS when supplied. Compare supplier code, material part number and plant code on ASN, recording all contradictions in that order and using the first as the reason. Shared supplier, plant and material comparison namespaces are **synthetic project assumptions** without verified VDA mappings. Supplier DUNS and supplier codes are distinct. Planned and actual dates may differ. T1 has no planned quantity, so no quantity comparison is possible.
+
+[0006_exact_matching](../backend/migrations/versions/0006_exact_matching.py) stores decisions in matching_decisions. Composite foreign keys identify either (status_event_id, reference_position) or (asn_id, asn_line_number). Positions are zero-based in the creating event. Only matched rows carry target_order_id. Matched ASN rows additionally require target_line_number within that order. Evidence retains the asserted key and comparable observations. The API follows the creating submissions to source and established target artifact IDs.
+
+The writer appends a row on change, recording system actor, decision time and rule version. current_matching_decisions selects the greatest decision ID per typed source. Count established relationships there with outcome = 'matched'. History includes superseded decisions. An unchanged evaluation adds nothing. Downgrade refuses populated decision history. Matching establishes Silver relationships only.
 
 ## Relationships and evidence
 

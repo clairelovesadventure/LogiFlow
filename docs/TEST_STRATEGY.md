@@ -4,6 +4,12 @@ Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, 
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
 
+## Exact baseline verification
+
+[Manual rule cases](../data/fixtures/matching/expected.json) give kind, reference overrides, expected outcome and reason. The base order is O1 / 007 at P1 for S1 with line 01 and material A. [Domain tests](../backend/tests/test_matching.py) keep this evidence independent of the generator. [Sequence expectations](../data/fixtures/matching/sequence.json) list current outcomes after each arrival, ordered by STATUS event and position then ASN and line number.
+
+[PostgreSQL tests](../backend/tests/test_matching_postgres.py) exercise two issuers, leading zeros, split despatches, late matches and contradictions, replays, concurrent arrivals, failure rollback on each route, migration from populated 0005, repeat backfill and paginated REST provenance. Count current matched decisions separately from historical rows. Run the [locked suite](../README.md#local-development) with PostgreSQL 16. Ranking, ambiguity evaluation and held-out scoring remain planned.
+
 ## Synthetic generator
 
 Run `cd backend && uv run --locked pytest -q tests/test_synthetic.py` without a database. [Generator tests](../backend/tests/test_synthetic.py) regenerate all four profiles and splits in temporary directories, compare bytes and recompute SHA-256 digests. A pinned Tiny development manifest digest detects drift across runs. Review any change to the experiment contract and version it before updating that expectation.
@@ -20,7 +26,7 @@ The [domain tests](../backend/tests/test_asn.py), [API and storage tests](../bac
 
 Run the [manual sequence](../data/fixtures/status/expected.json) in order against one fresh schema. Each row lists input stem and outcome followed by event ID, UTC time and scoped pairs for creations or diagnostic code and optional path for failures. Repeating one uses the same bytes. reordered adds a new logical message.
 
-[Domain tests](../backend/tests/test_status.py) cover strict timestamps, immutable values, identifier safety and cardinality. [PostgreSQL and HTTP tests](../backend/tests/test_status_postgres.py) exercise the fixture sequence, concurrent writes, rollback on the second reference, provenance and an upgrade from populated T1 storage. The before case verifies unchanged assertions after a later T1. Established links in the following table belong to future matching tests.
+[Domain tests](../backend/tests/test_status.py) cover strict timestamps, immutable values, identifier safety and cardinality. [PostgreSQL and HTTP tests](../backend/tests/test_status_postgres.py) exercise the fixture sequence, concurrent writes, rollback on the second reference, provenance and an upgrade from populated T1 storage. The before case verifies unchanged assertions after a later T1. Read exact decisions separately from persisted assertions.
 
 ## Independent tests
 

@@ -1,0 +1,17 @@
+[
+  ["STATUS", {}, "matched", "exact_reference"],
+  ["STATUS", {"plant_code":null}, "matched", "exact_reference"],
+  ["STATUS", {"order_source":null}, "unmatched", "missing_order_source"],
+  ["STATUS", {"order_source":"OTHER"}, "pending", "order_not_found"],
+  ["STATUS", {"order_number":"7"}, "pending", "order_not_found"],
+  ["STATUS", {"plant_code":"P2"}, "conflict", "plant_mismatch"],
+  ["ASN", {}, "matched", "exact_reference"],
+  ["ASN", {"order_number":null,"order_source":null,"order_line_number":null}, "unmatched", "missing_order_reference"],
+  ["ASN", {"order_source":null}, "unmatched", "missing_order_source"],
+  ["ASN", {"order_line_number":null}, "unmatched", "missing_order_line_number"],
+  ["ASN", {"order_number":"008"}, "pending", "order_not_found"],
+  ["ASN", {"order_line_number":"1"}, "conflict", "order_line_not_found"],
+  ["ASN", {"plant_code":"P2"}, "conflict", "plant_mismatch"],
+  ["ASN", {"supplier_code":"S2"}, "conflict", "supplier_mismatch"],
+  ["ASN", {"part_number":"B"}, "conflict", "part_mismatch"]
+]

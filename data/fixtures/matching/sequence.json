@@ -1,0 +1,7 @@
+[
+  ["status", ["pending","pending","unmatched","pending"]],
+  ["first_order", ["matched","pending","unmatched","pending"]],
+  ["second_order", ["matched","matched","unmatched","pending"]],
+  ["advice", ["matched","matched","unmatched","pending","matched","matched","unmatched","conflict"]],
+  ["split", ["matched","matched","unmatched","pending","matched","matched","unmatched","conflict","matched"]]
+]

@@ -18,7 +18,7 @@ from batch_input import MAX_BATCH_BYTES
 from batches import BatchBusy, get_batch, get_items, submit_batch
 from database import database_engine
 from persistence import Submission, submit_asn, submit_status, submit_t1
-from queries import get_advice, get_artifact, get_event, get_order, get_submission, get_trip
+from queries import get_advice, get_artifact, get_decisions, get_event, get_order, get_submission, get_trip
 from status import OrderReference
 from message_input import MAX_MESSAGE_BYTES, Change, Issue
 
@@ -132,6 +132,27 @@ class AdviceDetail(BaseModel):
     logical_message_id: int
     message_id: str
     message_type: str
+
+
+class MatchingDecision(BaseModel):
+    id: int
+    kind: Literal["STATUS", "ASN"]
+    status_event_id: int | None
+    reference_position: int | None
+    asn_id: int | None
+    asn_line_number: str | None
+    target_order_id: int | None
+    target_line_number: str | None
+    outcome: Literal["matched", "pending", "conflict", "unmatched"]
+    reason: str
+    evidence: dict
+    rule_version: str
+    decided_at: datetime
+    actor: str
+    submission_id: int
+    artifact_id: int
+    target_submission_id: int | None
+    target_artifact_id: int | None
 
 
 class BatchDetail(BaseModel):
@@ -265,6 +286,24 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         offset: int = Query(0, ge=0, le=2**63 - 1),
     ) -> TripDetail:
         return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id), limit, offset)))
+
+    @app.get("/api/v1/matching-decisions", responses=errors | {400: {"model": Error}})
+    def decisions(
+        limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, lt=2**63),
+        status_event_id: int | None = Query(None, ge=1, lt=2**63),
+        asn_id: int | None = Query(None, ge=1, lt=2**63),
+    ) -> list[MatchingDecision]:
+        if status_event_id is not None and asn_id is not None:
+            raise RequestError(400, "incompatible_filters")
+        rows = get_decisions(app.state.db, limit, offset, status_event_id=status_event_id, asn_id=asn_id)
+        return [MatchingDecision.model_validate(row) for row in found(rows)]
+
+    @app.get("/api/v1/matching-decisions/{id}/history", responses=reads)
+    def history(
+        id: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, lt=2**63),
+    ) -> list[MatchingDecision]:
+        rows = found(get_decisions(app.state.db, limit, offset, history_of=resource_id(id)))
+        return [MatchingDecision.model_validate(row) for row in rows]
 
     @app.get("/api/v1/submissions/{id}", responses=reads)
     def submission(id: str) -> SubmissionDetail:

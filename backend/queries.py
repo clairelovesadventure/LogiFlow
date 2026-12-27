@@ -106,3 +106,50 @@ def get_advice(engine: Engine, key: int) -> dict | None:
             FROM despatch_advice_lines WHERE asn_id=:key ORDER BY position
         """), {"key": key}).mappings()
         return dict(row) | {"lines": [dict(line) for line in lines]}
+
+
+def get_decisions(
+    engine: Engine, limit: int, offset: int, *, history_of: int | None = None,
+    status_event_id: int | None = None, asn_id: int | None = None,
+) -> list[dict] | None:
+    with engine.connect() as conn:
+        params = {"limit": limit, "offset": offset}
+        table = "current_matching_decisions"
+        where = ""
+        if history_of is not None:
+            source = conn.execute(text("""
+                SELECT status_event_id, reference_position, asn_id, asn_line_number
+                FROM matching_decisions WHERE id=:key
+            """), {"key": history_of}).mappings().one_or_none()
+            if source is None:
+                return None
+            table = "matching_decisions"
+            params.update(source)
+            if source["asn_id"] is not None:
+                where = "WHERE d.asn_id=:asn_id AND d.asn_line_number=:asn_line_number"
+            else:
+                where = "WHERE d.status_event_id=:status_event_id AND d.reference_position=:reference_position"
+        elif status_event_id is not None:
+            where = "WHERE d.status_event_id=:status_event_id"
+            params["status_event_id"] = status_event_id
+        elif asn_id is not None:
+            where = "WHERE d.asn_id=:asn_id"
+            params["asn_id"] = asn_id
+
+        rows = conn.execute(text(f"""
+            WITH page AS (
+                SELECT d.* FROM {table} d {where}
+                ORDER BY d.id LIMIT :limit OFFSET :offset
+            ), creators AS (
+                SELECT m.status_event_id, m.asn_id, m.order_id, s.id, s.artifact_id
+                FROM logical_messages m JOIN submissions s ON s.logical_message_id=m.id
+                WHERE s.status='created'
+            )
+            SELECT p.*, src.id AS submission_id, src.artifact_id,
+                   tgt.id AS target_submission_id, tgt.artifact_id AS target_artifact_id
+            FROM page p
+            JOIN creators src ON src.status_event_id=p.status_event_id OR src.asn_id=p.asn_id
+            LEFT JOIN creators tgt ON tgt.order_id=p.target_order_id
+            ORDER BY p.id
+        """), params).mappings()
+        return [dict(row) for row in rows]

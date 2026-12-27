@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from asn import AsnOutcome, process_asn
 from asn_store import store_advice
+from matching_store import evaluate_created, lock_matching
 from message_input import MAX_MESSAGE_BYTES, Issue
 from status import process_status
 from status_store import store_event
@@ -143,6 +144,8 @@ def _submit(
             status = outcome.status
             issues = outcome.issues
             message_id = None
+            if status == "valid":
+                lock_matching(conn)
             if isinstance(outcome, Outcome):
                 if outcome.order:
                     status, message_id = _store_order(conn, outcome.order)
@@ -151,6 +154,8 @@ def _submit(
                     status, message_id = store_advice(conn, outcome.advice)
             elif outcome.event:
                 status, message_id = store_event(conn, outcome.event)
+            if status == "created":
+                evaluate_created(conn, message_id)
             if outcome.status == "valid" and message_id is None:
                 issues = (Issue(status),)
                 status = "conflict"

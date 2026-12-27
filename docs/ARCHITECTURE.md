@@ -1,6 +1,6 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion are implemented. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
@@ -12,11 +12,21 @@ Synchronous GET handlers use [read queries](../backend/queries.py) in worker thr
 
 T1, STATUS and ASN share streamed acceptance, bounded decoding, transaction handling and diagnostic storage. Separate routes select the domain validator before interpreting the payload. Transaction A commits the exact artifact and pending submission. Transaction B uses the existing PostgreSQL transaction advisory lock per source and [STATUS writer](../backend/status_store.py). This serializes decisions across all three message types for one source. It limits same-source throughput while keeping conflicting writes deterministic under READ COMMITTED.
 
-Check both identities before creating a trip. A new trip, event, required reference rows, message mapping and outcome commit together. A write failure rolls them back and triggers a separate best-effort failure update. Event and trip reads follow the creating submission for provenance. Replays retain separate submission histories. Order assertions remain in Silver without matching or publication.
+Check both identities before creating a trip. A new trip, event, required reference rows, message mapping and outcome commit together. A write failure rolls them back and triggers a separate best-effort failure update. Event and trip reads follow the creating submission for provenance. Replays retain separate submission histories. Original assertions remain in Silver alongside separate matching decisions.
 
 ## Single ASN submissions
 
-Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching and reconciliation remain deferred.
+Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation remains deferred.
+
+## Exact matching under ADR-014 and FR-MAT-001
+
+[Pure rules](../backend/matching.py) consume one assertion and its scoped T1 observation. The [storage adapter](../backend/matching_store.py) reads only canonical rows and previous decisions. Generator configuration, seeds, private manifests and ground truth are outside the matching path. The [exact.v1 policy](DATA_MODEL.md#exact-matching-policy) records direct evidence. A STATUS link originates at an event reference. Any later trip membership would require a distinct derivation. No trip-wide order or ASN links are written.
+
+Transaction A is independent. For a valid unit, Transaction B first acquires PostgreSQL transaction advisory lock (6010, 1), then the existing single-bigint issuer lock. The two-integer key differs from the T1 batch session key (6006, 1). Under READ COMMITTED, a waiting writer sees the preceding commit in its subsequent queries. Either the order is visible to the arriving assertion or the arriving order sees the pending assertion. This serializes even unrelated issuers and limits throughput. A batch releases the matching lock after each child transaction.
+
+Only a newly created canonical record triggers evaluation. A T1 looks up scoped pending or previously unevaluated assertions. Invalid attempts, conflicts and replays add no decisions. Canonical writes, decisions, logical mappings and completion commit together. Any required write failure rolls them back, retaining accepted bytes and the separate failure update.
+
+Revision 0006 adds empty decision storage. Historical revisions 0004 and 0005 accept records without matching. Run the [backfill](../README.md#exact-matching) after upgrading. It takes the same lock, loads all canonical assertions in one transaction and compares the current result, evidence and rule version before appending. This in-memory operation is intended for prototype volumes. An interrupted transaction can be retried.
 
 ## Bounded T1 batches
 
@@ -46,7 +56,7 @@ Use one PostgreSQL database with synchronous SQLAlchemy and Alembic migrations. 
 |---|---|
 | Batch | Received → processing → completed, partial or failed. Interrupted runs require recovery |
 | Validation | Pending → valid or invalid, with separate warnings |
-| Matching | Pending → matched, ambiguous, conflict or unmatched. Late evidence triggers reassessment |
+| Matching | Exact matching yields matched, conflict, unmatched or pending. A late order can change pending to matched or conflict. Ambiguity is reserved for future ranking |
 | Reconciliation | Pending → consistent, discrepancy or insufficient evidence |
 | Review | Pending → approved or rejected. Changed evidence supersedes prior review |
 | Publication | Unpublished → published → superseded |

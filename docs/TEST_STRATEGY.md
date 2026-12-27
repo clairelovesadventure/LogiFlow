@@ -1,6 +1,8 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). T1 domain and PostgreSQL persistence tests are implemented. REST and evaluation checks remain planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1 domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
+
+Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
 
 ## Independent tests
 

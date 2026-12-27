@@ -1,6 +1,6 @@
 # Vertical slices
 
-Planned work only. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+The T1 prerequisite and first local REST slice are implemented. Subsequent slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
 
 ## P0 core platform
 

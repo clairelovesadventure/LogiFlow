@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1 processing](backend/t1.py) and [PostgreSQL submission](backend/persistence.py) are available. REST, transport matching and the frontend remain planned.
+**Current state** — Synthetic [T1 processing](backend/t1.py), [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Transport matching and the frontend remain planned.
 
 ## Local development
 
@@ -26,6 +26,39 @@ docker compose stop db-test
 Integration tests skip without TEST_DB_PASSWORD. Each test migrates a fresh schema in logiflow_test and drops only that schema. The test service loses its data on stop. Development uses a named volume. Both ports bind only to IPv4 loopback. Change the configured ports before starting if necessary.
 
 See the [input contract](docs/DATA_MODEL.md) and [manual cases](data/fixtures/t1/expected.json).
+
+## Local T1 API
+
+After starting the development database and applying migrations, run from `backend/` with synthetic data only. Keep the service on loopback. It has no authentication or authorization.
+
+```sh
+uv run --locked --env-file ../.env uvicorn api:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs). From a second terminal at the repository root, submit a fixture and follow the returned Location. Replace the example IDs with the submission ID from Location and the separate order_id and artifact_id from the submission.
+
+```sh
+api=http://127.0.0.1:8000/api/v1
+curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/t1/inputs/valid.json "$api/submissions/t1"
+curl "$api/submissions/1"
+curl "$api/transport-orders/1"
+curl "$api/artifacts/1" --output /tmp/logiflow-t1.bin
+cmp data/fixtures/t1/inputs/valid.json /tmp/logiflow-t1.bin
+```
+
+POST accepts one application/json message through 256 KiB inclusive, with absent or identity Content-Encoding. The parser expects UTF-8. Every completed attempt returns **201 Created**, a Location for the new submission and a JSON receipt with id and status.
+
+| Status | Meaning |
+|---|---|
+| created | A new canonical order was stored |
+| duplicate | Existing business effects were reused |
+| conflict | Facts or identity disagree with an existing record. The original order remains unchanged |
+| parse_error | Bytes were preserved but decoding or parsing failed |
+| validation_error | Parsed data failed T1 checks |
+
+GET returns 200 with submission evidence, canonical order JSON or unchanged application/octet-stream bytes. Submission reads may also show pending or failed after interrupted processing. Missing logical links are null. Retrieval does not establish Gold eligibility.
+
+Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
 
 ## Start here
 

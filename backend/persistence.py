@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from t1 import Issue, TransportOrder, process_t1
+from t1 import MAX_MESSAGE_BYTES, Issue, TransportOrder, process_t1
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ def _store_order(conn: Connection, order: TransportOrder) -> tuple[str, int | No
 
 
 def submit_t1(engine: Engine, raw: bytes) -> Submission:
-    if len(raw) > 256 * 1024:
+    if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError("message_too_large")
     with engine.begin() as conn:
         attempt = _accept(conn, raw)

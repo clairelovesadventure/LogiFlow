@@ -1,14 +1,20 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. The following implementation details are proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. The local T1 slice is implemented. Later slices remain proposed. Nothing is deployed.
+
+## Local T1 REST boundary
+
+[The factory](../backend/api.py) creates an engine at startup and disposes it at shutdown. An injected engine stays caller-owned. POST counts streamed bytes before buffering each chunk and bypasses framework JSON decoding. A worker runs the existing submit_t1 pipeline, including process_t1, preserving independent acceptance and business transactions under ADR-008 and ADR-009.
+
+Synchronous GET handlers use [read queries](../backend/queries.py) in worker threads. Submission reads join optional logical message metadata without interpreting raw input. Order provenance follows the creating submission even after replay. Artifact reads return stored bytes directly. See the [local contract](../README.md#local-t1-api).
 
 ## Components and trust
 
 FastAPI handles REST and Pydantic checks boundary contracts. Ingestion bounds input and records Bronze before parsing. Source adapters produce normalized records with locations. Domain validation, matching and reconciliation use explicit rules independent of HTTP, SQLAlchemy and AI. Application services own transactions. Query services derive the [Digital Transport File](DATA_MODEL.md) from versioned relationships.
 
-Bronze preserves immutable bytes and metadata, initially proposed as PostgreSQL binary storage. Silver keeps invalid parsed inputs and diagnostics separate from valid canonical objects. It also stores findings, candidates and untrusted proposals. Parsing failures link to Bronze diagnostics. Gold exposes only eligible published versions. An analyst view can show unresolved evidence separately.
+Bronze preserves immutable bytes and metadata, using PostgreSQL bytea for T1. Silver keeps invalid parsed inputs and diagnostics separate from valid canonical objects. It also stores findings, candidates and untrusted proposals. Parsing failures link to Bronze diagnostics. Gold exposes only eligible published versions. An analyst view can show unresolved evidence separately.
 
-Use one PostgreSQL database with synchronous SQLAlchemy and Alembic migrations. Python 3.12, uv, Pytest, Docker Compose and GitHub Actions are planned. Next.js, React, TypeScript and Vitest follow in P1. No new dependency is authorized by this design.
+Use one PostgreSQL database with synchronous SQLAlchemy and Alembic migrations. Python 3.12, uv, Pytest, and Docker Compose are in use. GitHub Actions is planned. Next.js, React, TypeScript and Vitest follow in P1. No new dependency is authorized by this design.
 
 ## Processing and recovery
 

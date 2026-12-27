@@ -10,6 +10,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 
 
 Location = tuple[str | int, ...]
+MAX_MESSAGE_BYTES = 256 * 1024
 MAX_TEXT = 4096
 MAX_IDENTIFIER_BYTES = 128
 _IDENTIFIER_FIELDS = {
@@ -154,7 +155,7 @@ def _depth_exceeded(value: object, depth: int = 1) -> bool:
 
 
 def parse(raw: bytes) -> tuple[object, Issue | None]:
-    if len(raw) > 256 * 1024:
+    if len(raw) > MAX_MESSAGE_BYTES:
         return None, Issue("message_too_large")
     try:
         value = json.loads(

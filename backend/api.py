@@ -141,6 +141,9 @@ class MatchingDecision(BaseModel):
     reference_position: int | None
     asn_id: int | None
     asn_line_number: str | None
+    observed_order_id: int | None
+    observed_submission_id: int | None
+    observed_artifact_id: int | None
     target_order_id: int | None
     target_line_number: str | None
     outcome: Literal["matched", "pending", "conflict", "unmatched"]

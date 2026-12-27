@@ -84,7 +84,7 @@ uv run --locked --env-file ../.env alembic upgrade head
 uv run --locked --env-file ../.env python -m matching_store
 ```
 
-The second command prints the number of decisions added. It is safe to repeat and holds the matching write lock for its whole transaction. Schedule it during a quiet period. The migration alone leaves historical inputs unevaluated.
+The second command prints the number of decisions added. It is safe to repeat and holds the matching write lock for its whole transaction. Schedule it during a quiet period. Run both steps before serving reads. Revision 0007 preserves historical decisions. Backfill appends corrections for inconsistent targets and records missing conflict provenance on a new decision.
 
 ```sh
 curl "$api/matching-decisions?status_event_id=1&limit=50&offset=0"
@@ -92,11 +92,11 @@ curl "$api/matching-decisions?asn_id=1"
 curl "$api/matching-decisions/1/history"
 ```
 
-Use either source filter or omit both for all current decisions. Replace the history ID with any decision ID for the desired reference. Both GET routes return arrays ordered by increasing decision ID, including unresolved outcomes. Default limit is 50 (1–200), offset starts at 0. An empty page returns []. Invalid bounds return 422, combined filters return 400 and unknown history IDs return 404. Concurrent decisions can shift offsets. Only current matched rows establish links. See the [baseline policy](docs/DATA_MODEL.md#exact-matching-policy).
+Use either source filter or omit both for all current decisions. Replace the history ID with any decision ID for the desired reference. Both GET routes return arrays ordered by increasing decision ID, including unresolved outcomes. Default limit is 50 (1–200), offset starts at 0. An empty page returns []. Invalid bounds return 422, combined filters return 400 and unknown history IDs return 404. Concurrent decisions can shift offsets. Only current matched rows establish links. Both endpoints include nullable `observed_order_id`, `observed_submission_id` and `observed_artifact_id`. These identify the evaluated order and its creating evidence even for conflicts. Target fields stay null on conflicts, pending and unmatched decisions. See the [baseline policy](docs/DATA_MODEL.md#exact-matching-policy).
 
 ## Local STATUS API
 
-Apply Alembic head (0006_exact_matching) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
+Apply Alembic head (0007_exact_targets) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/status/inputs/many.json "$api/submissions/status"
@@ -111,7 +111,7 @@ Follow Location to the submission, then status_event_id to the event and trip_id
 
 ## Local ASN API
 
-After upgrading to `0006_exact_matching`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
+After upgrading to `0007_exact_targets`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/asn/inputs/many.json "$api/submissions/asn"

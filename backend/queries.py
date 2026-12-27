@@ -146,10 +146,12 @@ def get_decisions(
                 WHERE s.status='created'
             )
             SELECT p.*, src.id AS submission_id, src.artifact_id,
-                   tgt.id AS target_submission_id, tgt.artifact_id AS target_artifact_id
+                   obs.id AS observed_submission_id, obs.artifact_id AS observed_artifact_id,
+                   CASE WHEN p.outcome='matched' THEN obs.id END AS target_submission_id,
+                   CASE WHEN p.outcome='matched' THEN obs.artifact_id END AS target_artifact_id
             FROM page p
             JOIN creators src ON src.status_event_id=p.status_event_id OR src.asn_id=p.asn_id
-            LEFT JOIN creators tgt ON tgt.order_id=p.target_order_id
+            LEFT JOIN creators obs ON obs.order_id=p.observed_order_id
             ORDER BY p.id
         """), params).mappings()
         return [dict(row) for row in rows]

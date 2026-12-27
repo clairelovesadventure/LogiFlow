@@ -30,7 +30,8 @@ _OBSERVATIONS = """
     SELECT r.*, o.id AS order_id, o.source, o.order_number AS number,
            o.plant_code AS plant, o.supplier_code AS supplier,
            t.line_number, t.part_number AS part,
-           d.outcome, d.reason, d.evidence, d.rule_version
+           d.outcome, d.reason, d.evidence, d.rule_version,
+           d.target_order_id, d.target_line_number, d.conflict_order_id
     FROM refs r
     LEFT JOIN transport_orders o ON o.source=r.order_source AND o.order_number=r.order_number
     LEFT JOIN transport_order_lines t ON t.order_id=o.id AND t.line_number=r.order_line_number
@@ -51,26 +52,28 @@ def _evaluate(conn: Connection, condition: str, params: dict) -> int:
         if row.order_id is not None:
             order = Order(row.source, row.number, row.plant, row.supplier, row.line_number, row.part)
         decision = match(ref, order)
-        if (row.outcome, row.reason, row.evidence, row.rule_version) == (
-            decision.outcome, decision.reason, decision.evidence, RULE_VERSION
-        ):
-            continue
         established = decision.outcome == "matched"
+        facts = {
+            "outcome": decision.outcome, "reason": decision.reason,
+            "evidence": decision.evidence, "rule_version": RULE_VERSION,
+            "target_order_id": row.order_id if established else None,
+            "target_line_number": row.line_number if established else None,
+            "conflict_order_id": row.order_id if decision.outcome == "conflict" else None,
+        }
+        if all(row[key] == value for key, value in facts.items()):
+            continue
         writes.append({
             "kind": ref.kind, "event": row.status_event_id, "position": row.reference_position,
             "asn": row.asn_id, "line": row.asn_line_number,
-            "target": row.order_id if established else None,
-            "target_line": row.line_number if established else None,
-            "outcome": decision.outcome, "reason": decision.reason,
-            "evidence": json.dumps(decision.evidence), "version": RULE_VERSION,
+            **facts, "evidence": json.dumps(decision.evidence),
         })
     if writes:
         conn.execute(text("""
             INSERT INTO matching_decisions
                 (kind, status_event_id, reference_position, asn_id, asn_line_number,
-                 target_order_id, target_line_number, outcome, reason, evidence, rule_version)
-            VALUES (:kind, :event, :position, :asn, :line, :target, :target_line,
-                    :outcome, :reason, CAST(:evidence AS jsonb), :version)
+                 target_order_id, target_line_number, conflict_order_id, outcome, reason, evidence, rule_version)
+            VALUES (:kind, :event, :position, :asn, :line, :target_order_id, :target_line_number,
+                    :conflict_order_id, :outcome, :reason, CAST(:evidence AS jsonb), :rule_version)
         """), writes)
     return len(writes)
 

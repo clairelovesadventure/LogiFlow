@@ -89,6 +89,10 @@ Never default the issuer to the sender. Compare plant on STATUS when supplied. C
 
 [0006_exact_matching](../backend/migrations/versions/0006_exact_matching.py) stores decisions in matching_decisions. Composite foreign keys identify either (status_event_id, reference_position) or (asn_id, asn_line_number). Positions are zero-based in the creating event. Only matched rows carry target_order_id. Matched ASN rows additionally require target_line_number within that order. Evidence retains the asserted key and comparable observations. The API follows the creating submissions to source and established target artifact IDs.
 
+[0007_exact_targets](../backend/migrations/versions/0007_exact_targets.py) projects the asserted issuer, order number and optional line from stored evidence. Composite foreign keys check the same key against the original STATUS or ASN assertion and the observed order. A matched ASN target line must equal the asserted line and exist on the target order. Required key checks prevent nulls from bypassing the foreign keys. Supplier, plant and part comparisons remain in the domain rules.
+
+For a match, `observed_order_id` is the established target. For a conflict it comes from the separate `conflict_order_id`, including when the requested line is absent. Pending and unmatched decisions have neither. The current and history APIs follow the observed order to its creating submission and artifact. Legacy conflicts without stored identity retain null provenance in history. Backfill appends a new evaluation without changing the prior evidence.
+
 The writer appends a row on change, recording system actor, decision time and rule version. current_matching_decisions selects the greatest decision ID per typed source. Count established relationships there with outcome = 'matched'. History includes superseded decisions. An unchanged evaluation adds nothing. Downgrade refuses populated decision history. Matching establishes Silver relationships only.
 
 ## Relationships and evidence

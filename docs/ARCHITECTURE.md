@@ -26,7 +26,7 @@ Transaction A is independent. For a valid unit, Transaction B first acquires Pos
 
 Only a newly created canonical record triggers evaluation. A T1 looks up scoped pending or previously unevaluated assertions. Invalid attempts, conflicts and replays add no decisions. Canonical writes, decisions, logical mappings and completion commit together. Any required write failure rolls them back, retaining accepted bytes and the separate failure update.
 
-Revision 0006 adds empty decision storage. Historical revisions 0004 and 0005 accept records without matching. Run the [backfill](../README.md#exact-matching) after upgrading. It takes the same lock, loads all canonical assertions in one transaction and compares the current result, evidence and rule version before appending. This in-memory operation is intended for prototype volumes. An interrupted transaction can be retried.
+Revision 0006 adds empty decision storage. Historical revisions 0004 and 0005 accept records without matching. Revision 0007 adds stored generated columns and unique indexes, so allow time for a table rewrite and index builds. Its new checks and foreign keys use PostgreSQL `NOT VALID` to enforce new writes while retaining potentially inconsistent legacy history. Run the [backfill](../README.md#exact-matching) after upgrading. It takes the same lock, loads all canonical assertions in one transaction and compares the current outcome, reason, evidence, rule version, target order and line, and conflict order identity before appending. This in-memory operation is intended for prototype volumes. An interrupted transaction can be retried.
 
 ## Bounded T1 batches
 

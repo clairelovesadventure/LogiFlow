@@ -198,3 +198,95 @@ def test_incomplete_assertions_stay_unmatched(db):
     send(db, ORDER)
     assert backfill(db) == 0
     assert current(db) == original
+
+
+def test_exact_targets_are_enforced_by_postgres(db):
+    send(db, ORDER | {"lines": ORDER["lines"] + [dict(line_number="02", part_number="A")]})
+    send(db, MESSAGES["second_order"])
+    send(db, ORDER | dict(order_number="008", message_id="other"))
+    send(db, STATUS | {"order_references": [FIRST]})
+    send(db, MESSAGES["split"])
+    event, line = current(db)
+    for row in (event, line):
+        for wrong in (2, 3):
+            with pytest.raises(IntegrityError), db.begin() as conn:
+                conn.execute(text("""
+                    UPDATE matching_decisions SET target_order_id=:wrong WHERE id=:id
+                """), {"wrong": wrong, "id": row.id})
+    with pytest.raises(IntegrityError), db.begin() as conn:
+        conn.exec_driver_sql("UPDATE matching_decisions SET target_line_number='02' WHERE kind='ASN'")
+    # Even changing the evidence to agree with the wrong order cannot change the assertion.
+    with pytest.raises(IntegrityError), db.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE matching_decisions SET target_order_id=2,
+                evidence=jsonb_set(evidence, '{order_source}', '"O2"') WHERE kind='STATUS'
+        """)
+    with pytest.raises(IntegrityError), db.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE matching_decisions SET target_line_number='02',
+                evidence=jsonb_set(evidence, '{order_line_number}', '"02"') WHERE kind='ASN'
+        """)
+    assert current(db) == [event, line]
+
+
+def test_observation_is_separate_from_established_target(db):
+    send(db, STATUS | {"plant_code": "X", "order_references": [FIRST]})
+    send(db, ASN)
+    creator = send(db, ORDER)
+    send(db, ORDER | {"message_id": "replay"})
+    send(db, MESSAGES["second_order"])
+    with pytest.raises(IntegrityError), db.begin() as conn:
+        conn.exec_driver_sql("UPDATE matching_decisions SET conflict_order_id=2 WHERE outcome='conflict'")
+    artifact = get_submission(db, creator.id)["artifact_id"]
+    assert backfill(db) == 0
+    with TestClient(create_app(db)) as client:
+        for row in current(db):
+            old, *changes = client.get(f"{URL}/{row.id}/history").json()
+            assert old["outcome"] in ("pending", "unmatched")
+            for key in ("observed_order_id", "observed_submission_id", "observed_artifact_id"):
+                assert old[key] is None
+            if row.outcome == "unmatched":
+                assert changes == []
+                continue
+            latest, = changes
+            assert latest["observed_order_id"] == 1
+            assert latest["observed_submission_id"] == creator.id
+            assert latest["observed_artifact_id"] == artifact
+            assert latest in client.get(URL).json()
+            if row.outcome == "conflict":
+                assert all(latest[key] is None for key in (
+                    "target_order_id", "target_line_number", "target_submission_id", "target_artifact_id"
+                ))
+
+
+def test_backfill_corrects_only_changed_legacy_targets(db):
+    config = Config(str(BACKEND / "alembic.ini"))
+    with db.begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0005_asn")
+    send(db, ORDER | {"lines": ORDER["lines"] + [dict(line_number="02", part_number="A")]})
+    send(db, MESSAGES["second_order"])
+    send(db, STATUS | {"order_references": [FIRST]})
+    send(db, MESSAGES["split"])
+    with db.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0006_exact_matching")
+        conn.exec_driver_sql("""
+            INSERT INTO matching_decisions
+                (kind, status_event_id, reference_position, asn_id, asn_line_number,
+                 target_order_id, target_line_number, outcome, reason, rule_version, evidence)
+            VALUES ('STATUS', 1, 0, NULL, NULL, 2, NULL, 'matched', 'exact_reference', 'exact.v1',
+                    '{"order_source":"O1","order_number":"007","plant_code":"P1","observed":{"plant_code":"P1"}}'),
+                   ('ASN', NULL, NULL, 1, '10', 1, '02', 'matched', 'exact_reference', 'exact.v1',
+                    '{"order_source":"O1","order_number":"007","order_line_number":"01",
+                      "plant_code":"P1","supplier_code":"S1","part_number":"A",
+                      "observed":{"plant_code":"P1","supplier_code":"S1","line_number":"01","part_number":"A"}}')
+        """)
+        command.upgrade(config, "head")
+    assert backfill(db) == 2
+    assert backfill(db) == 0
+    with db.connect() as conn:
+        assert conn.exec_driver_sql("""
+            SELECT target_order_id, target_line_number FROM matching_decisions ORDER BY id
+        """).all()[:2] == [(2, None), (1, "02")]
+    assert [(r.target_order_id, r.target_line_number) for r in current(db)] == [(1, None), (1, "01")]

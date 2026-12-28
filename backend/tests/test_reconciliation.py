@@ -189,11 +189,22 @@ def test_disputes_and_spanning_advice(db, client):
     assert quantity(read(client, second)) is None
     assert quantity(read(client)) == "8"
     status(db, "E3", "second")
+    expected = EXPECTED["disputed_order"]
     for path in (TRIP, second):
         result = read(client, path)
-        assert quantity(result) == EXPECTED["disputed_order"]["trip"]
+        assert quantity(result) == expected["trip"]
+        assert result["contributions"]["total"] == 0
         assert "multiple_trips" in {x["reason"] for x in result["findings"]["items"]}
-    assert read(client)["contributions"]["items"][0]["quantity"] == EXPECTED["disputed_order"]["order"]
+
+    result = read(client)
+    assert result["asn_count"] == expected["headers"]
+    assert result["line_count"] == result["contributions"]["total"] == expected["lines"]
+    assert result["groups"]["items"] == [dict(
+        order_id=1, order_line_number="1", part_number="A", unit="PCE",
+        reported_despatched=expected["order"], asn_count=expected["headers"], line_count=expected["lines"],
+    )]
+    assert [(item["asn_id"], item["asn_line_number"], item["quantity"])
+            for item in result["contributions"]["items"]] == [(1, "1", "3"), (2, "1", "5")]
 
 
 def test_superseded_match_and_inconsistent_current_evidence(db, client):

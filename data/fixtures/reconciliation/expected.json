@@ -6,6 +6,6 @@
   "mixed_units": ["unit_conversion_unavailable", "missing_comparison_evidence"],
   "no_despatch": ["missing_despatch_evidence", "missing_comparison_evidence"],
   "partial_advice": {"order": "3", "trip": null},
-  "disputed_order": {"order": "3", "trip": null},
+  "disputed_order": {"order": "8", "trip": null, "headers": 2, "lines": 2},
   "comparisons": {"planned": null, "promised": null, "received": null, "outcome": "insufficient_evidence"}
 }

@@ -1,6 +1,6 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented alongside the derived trip view. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented alongside the derived trip view and Silver quantity reconciliation. Gold publication remains planned. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
@@ -16,7 +16,13 @@ Check both identities before creating a trip. A new trip, event, required refere
 
 ## Single ASN submissions
 
-Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation remains deferred.
+Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation runs only on retrieval.
+
+## Silver reconciliation under ADR-001
+
+[Shared query stages](../backend/silver_queries.py) expose verified current assertions and creator provenance, then extend them with global ownership and complete advice membership for trip reads. DiTA and [reconciliation](../backend/reconciliation.py) consume these same stages. Order reads skip trip qualification. A scoped lookup alone can explain an exclusion but cannot authorize a quantity.
+
+Each request runs one SELECT. The contribution join uses the canonical ASN line key, so repeated STATUS references never multiply despatch quantities. PostgreSQL computes exact grouped sums, distinct counts, line coverage and findings before independent pagination. The only persisted inputs are existing Silver records, decisions and their lineage. No new tables, derived writes or publication occur. Global scans and large offsets remain potential costs. Separate requests can observe different commits.
 
 ## Digital Transport File under FR-DTF-001
 

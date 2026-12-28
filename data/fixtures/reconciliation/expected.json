@@ -1,0 +1,11 @@
+{
+  "split_3_5_replay_3": {"quantity": "8", "headers": 2, "lines": 2},
+  "distinct_3_5_3": {"quantity": "11", "headers": 3, "lines": 3},
+  "kg_0.100001_plus_0.2": "0.300001",
+  "two_maximum_kg": "1999999999999.999998",
+  "mixed_units": ["unit_conversion_unavailable", "missing_comparison_evidence"],
+  "no_despatch": ["missing_despatch_evidence", "missing_comparison_evidence"],
+  "partial_advice": {"order": "3", "trip": null},
+  "disputed_order": {"order": "3", "trip": null},
+  "comparisons": {"planned": null, "promised": null, "received": null, "outcome": "insufficient_evidence"}
+}

@@ -84,3 +84,9 @@ Proposed gates on designated fixtures are 100% correct clean unique references, 
 ## Digital Transport File
 
 Run `cd backend && uv run --locked --env-file ../.env pytest -q` with the isolated PostgreSQL 16 service. [Domain cases](../backend/tests/test_dita.py) vary events, orders, coverage and blocking findings independently. [REST and database cases](../backend/tests/test_dita_postgres.py) use hand-authored submissions and inspect both trips in a dispute. They cover late arrivals, repeated references, replay, withdrawn matches, missing and inconsistent evidence, partial and split advices, unrelated records, creator lineage and independent page bounds. Count SELECTs for a populated response and verify totals and completeness beyond the last page.
+
+## Silver quantity reconciliation
+
+[Manual expectations](../data/fixtures/reconciliation/expected.json) precede the [PostgreSQL and REST cases](../backend/tests/test_reconciliation.py). Run the complete locked suite on PostgreSQL 16 as described above. Verify 3 + 5 plus replay, equivalent encodings, distinct equal quantities, invalid attempts, conflicting revisions, fractional KG, sums above the input limit and independent mixed-unit groups. Inspect contributor identities, original submission and artifact, current decision and version.
+
+Exercise uncovered lines, missing comparisons after ARRIVED, late targets, superseded matches, inconsistent evidence and an incorrect pre-0007 target. Compare order and trip results for incomplete, disputed and spanning advices. Check repeated STATUS evidence, bounded pages and unchanged full counts under PostgreSQL read-only transactions. Keep the matching and DiTA regressions in the same suite.

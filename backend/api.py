@@ -20,6 +20,7 @@ from database import database_engine
 from dita_store import get_file
 from persistence import Submission, submit_asn, submit_status, submit_t1
 from queries import get_advice, get_artifact, get_decisions, get_event, get_order, get_submission, get_trip
+from reconciliation import reconcile
 from status import OrderReference
 from message_input import MAX_MESSAGE_BYTES, Change, Issue
 
@@ -53,6 +54,66 @@ class FilePage[T](BaseModel):
     limit: int
     offset: int
     items: list[T]
+
+
+class QuantityKey(BaseModel):
+    order_id: int
+    order_line_number: str
+    part_number: str
+    unit: Literal["PCE", "KG"]
+
+
+class QuantityGroup(QuantityKey):
+    reported_despatched: str
+    asn_count: int
+    line_count: int
+
+
+class Contribution(QuantityKey):
+    quantity: str
+    asn_id: int
+    asn_line_number: str
+    decision_id: int
+    rule_version: str
+    submission_id: int
+    artifact_id: int
+
+
+class ReconciliationFinding(BaseModel):
+    code: str
+    order_id: int | None
+    order_line_number: str | None
+    asn_id: int | None
+    asn_line_number: str | None
+    decision_id: int | None
+    reason: str | None
+    status_event_id: int | None
+    reference_position: int | None
+
+
+class Reconciliation(BaseModel):
+    id: int
+    scope: Literal["order", "trip"]
+    planned: None
+    promised: None
+    received: None
+    outcome: Literal["insufficient_evidence"]
+    asn_count: int
+    line_count: int
+    order_line_count: int
+    covered_order_line_count: int
+    groups: FilePage[QuantityGroup]
+    contributions: FilePage[Contribution]
+    findings: FilePage[ReconciliationFinding]
+
+
+class ReconciliationPages(BaseModel):
+    groups_limit: int = Query(50, ge=1, le=200)
+    groups_offset: int = Query(0, ge=0, lt=2**63)
+    contributions_limit: int = Query(50, ge=1, le=200)
+    contributions_offset: int = Query(0, ge=0, lt=2**63)
+    findings_limit: int = Query(50, ge=1, le=200)
+    findings_offset: int = Query(0, ge=0, lt=2**63)
 
 
 class FileRecord(BaseModel):
@@ -351,6 +412,16 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         offset: int = Query(0, ge=0, le=2**63 - 1),
     ) -> TripDetail:
         return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id), limit, offset)))
+
+    @app.get("/api/v1/transport-orders/{id}/reconciliation", responses=reads)
+    def order_reconciliation(id: str, pages: ReconciliationPages = Query()) -> Reconciliation:
+        row = reconcile(app.state.db, "order", resource_id(id), **pages.model_dump())
+        return Reconciliation.model_validate(found(row))
+
+    @app.get("/api/v1/transport-trips/{id}/reconciliation", responses=reads)
+    def trip_reconciliation(id: str, pages: ReconciliationPages = Query()) -> Reconciliation:
+        row = reconcile(app.state.db, "trip", resource_id(id), **pages.model_dump())
+        return Reconciliation.model_validate(found(row))
 
     @app.get("/api/v1/transport-trips/{id}/digital-transport-file", responses=reads)
     def digital_transport_file(

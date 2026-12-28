@@ -65,7 +65,7 @@ Compare the trip, event type, UTC instant, optional evidence and unordered set o
 
 Require `source`, `message_id`, `type` equal to `ASN`, `advice_number`, `supplier_code`, `plant_code`, an actual `dispatch_date` in strict YYYY-MM-DD form and 1–500 `lines`. Optional nullable `shipment_number`, `delivery_number`, `delivery_note_number` and `supplier_duns` are independent identifiers. Reject duplicate keys, unknown fields and duplicate line numbers.
 
-Each line requires `line_number`, `part_number`, `quantity` and `unit`. Use a positive decimal string with 1–12 ASCII integer digits and an optional decimal point followed by 1–6 digits. Signs, spaces, exponents, JSON numbers and nonfinite values fail validation. PCE requires whole pieces (including "3.000"). KG allows fractions. These are reported actual despatches. Plans, promises and goods receipts are separate facts. No conversion or summation occurs.
+Each line requires `line_number`, `part_number`, `quantity` and `unit`. Use a positive decimal string with 1–12 ASCII integer digits and an optional decimal point followed by 1–6 digits. Signs, spaces, exponents, JSON numbers and nonfinite values fail validation. PCE requires whole pieces (including "3.000"). KG allows fractions. These are reported actual despatches. Plans, promises and goods receipts are separate facts. Ingestion performs no conversion or summation.
 
 A line may contain one `order_reference` with required `order_number` and nullable or omitted `order_source` and `line_number`. Missing scope stays unknown. The three assertion columns on the line have no T1 foreign key. A later T1 can change a separate decision while the original assertion stays intact.
 
@@ -110,6 +110,24 @@ Each canonical trip includes its ordered STATUS events, including events with no
 An ASN enters consideration when at least one scoped assertion points to an order claimed by this trip, including disputed orders. This scope permits reporting missing or conflicting decisions. A shared party or unscoped number alone provides no connection. Every line must have a current established target uniquely owned by this trip. A missing decision, unresolved line, ungrouped order, different trip or disputed target excludes the entire advice. Otherwise valid lines on an excluded advice receive `incomplete_asn`. Findings retain the direct outcome separately from the membership reason.
 
 Each evidence or finding row identifies the canonical event and position or ASN and line, creating submission and artifact, decision ID and rule version when present, and observed order and creator IDs when available. An observed order in a finding grants no membership. Coverage counts distinct grouped orders reached by accepted advices. Structural completeness requires an event, a grouped order, coverage of every grouped order and zero unresolved findings, including blocking conflicts. Validation state, reconciliation and Gold eligibility are independent.
+
+## Silver quantity reconciliation
+
+Order scope includes each canonical (ASN ID, ASN line number) with a verified current match to the requested order line. A sibling line can fail independently. Trip scope takes the same lines only through established DiTA advice membership. Disputed orders, incomplete advices and multi-trip advices contribute nothing to that trip. Replays, rejected revisions and invalid attempts create no additional canonical lines. Superseded decisions are outside the current view.
+
+Group by order ID, order line number, material part number and unit. PostgreSQL sums NUMERIC directly and emits quantities as decimal strings before JSON encoding. The per-line input bound does not cap sums. Each group and the full result count distinct ASN headers and contributing lines. One header can span groups, so group header counts need not add to the overall count. Contribution rows retain both line identities, part, unit, quantity, decision ID, rule version and creating ASN submission and artifact IDs.
+
+`order_line_count` covers the requested order or all uniquely grouped trip orders. `covered_order_line_count` counts lines with at least one eligible group. Zero counts measure evidence availability. Missing quantities remain unknown. No group is fabricated for an uncovered line. The comparison fields `planned`, `promised` and `received` are null and `outcome` is `insufficient_evidence`. Multiple advices indicate reported despatches. Neither receipt, shortage nor fulfilment follows from their number or from STATUS.
+
+| Finding code | Meaning |
+|---|---|
+| missing_comparison_evidence | The response lacks plan, promise and receipt observations |
+| missing_despatch_evidence | An order line has no eligible despatch, or the trip has no established order lines |
+| unit_conversion_unavailable | A line has both KG and PCE, retained separately without conversion |
+| excluded_contribution | A relevant ASN line failed verification or trip membership. See reason and source identity |
+| excluded_status_reference | A trip reference failed DiTA membership. See event ID, position and reason |
+
+Order diagnostics use scoped assertions or observed order IDs. Trip diagnostics follow DiTA scope. An assertion with no connection to the requested resource cannot be attributed by similarity. Findings identify current exclusions. Submission diagnostics and historical decisions remain available separately.
 
 ## Operational records
 

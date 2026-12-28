@@ -1,6 +1,6 @@
 # Vertical slices
 
-The T1 prerequisite and local slices 1–8 are implemented. Subsequent slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+The T1 prerequisite and local slices 1–8 are implemented. Slice 9 has implemented Silver reconciliation. Gold publication and later slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
 
 ## P0 core platform
 
@@ -29,7 +29,8 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 | 6 | Implemented — Tiny and Demo reproduce T1, STATUS and ASN scenarios with isolated labels, exact fault counts and disjoint splits | FR-SYN-001, NFR-REP-001 |
 | 7 | Implemented — Exact scoped STATUS and ASN decisions include late arrivals, current links, history and backfill | FR-MAT-001 |
 | 8 | Implemented — DiTA derives unique trip membership, structural completeness and paginated evidence | FR-DTF-001 |
-| 9 | Quantities reconcile and eligible facts publish with audit | FR-REC-001, FR-PUB-001, FR-LIN-001 |
+| 9 | Implemented — Read-only Silver order and trip quantity reconciliation | FR-REC-001 |
+| 9 | Planned — Gold publication of eligible facts with audit | FR-PUB-001, FR-LIN-001 |
 | 10 | CSV and JSON agree for equivalent records | FR-ING-002 |
 | 11 | Fault profiles reproduce and exact baseline reports errors on development data | FR-SYN-001, FR-EVAL-001 |
 | 12 | Ranked candidates and frozen baseline compared on held-out data | FR-MAT-002, FR-EVAL-001 |

@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching and the derived Digital Transport File are available. The frontend remains planned.
+**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching, the derived Digital Transport File and Silver quantity reconciliation are available. Gold publication and the frontend remain planned.
 
 ## Generate a synthetic dataset
 
@@ -74,6 +74,19 @@ POST accepts one application/json message through 256 KiB inclusive, with absent
 GET returns 200 with submission evidence, canonical order JSON or unchanged application/octet-stream bytes. Submission reads may also show pending or failed after interrupted processing. Missing logical links are null. Retrieval does not establish Gold eligibility.
 
 Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
+
+## Silver quantity reconciliation
+
+After [matching setup](#exact-matching), use canonical order or trip IDs.
+
+```sh
+curl "$api/transport-orders/1/reconciliation?groups_limit=20&contributions_offset=0"
+curl "$api/transport-trips/1/reconciliation?findings_limit=10"
+```
+
+Both GET routes return independently paged `groups`, `contributions` and `findings`. Append `_limit` (1–200, default 50) or `_offset` (nonnegative signed bigint, default 0) to each name. Each page exposes `items`, `total`, `limit` and `offset`. Unknown IDs return 404 and invalid bounds return 422. Counts and grouped sums use all eligible lines in the response snapshot.
+
+A verified ASN line counts for its order. It counts for a trip only when DiTA accepts the whole advice. Two distinct despatches of 3 and 5 PCE plus a replay of the first give `reported_despatched` of `"8"` for the same order, line, part and unit. KG stays separate. Empty groups mean unknown despatch when the total group count is zero. Planned, promised and received quantities are null. Comparisons return `insufficient_evidence` even after an ARRIVED event. See [quantity semantics](docs/DATA_MODEL.md#silver-quantity-reconciliation).
 
 ## Digital Transport File (DiTA)
 

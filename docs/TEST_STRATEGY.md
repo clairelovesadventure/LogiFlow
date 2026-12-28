@@ -80,3 +80,7 @@ Proposed gates on designated fixtures are 100% correct clean unique references, 
 [Manual inputs and expectations](../data/fixtures/batches/expected.json) cover mixed outcomes, replay, malformed envelopes, wrong roots, invalid UTF-8 and duplicate keys. [Boundary recipes](../data/fixtures/batches/boundaries.json) specify sizes and independent expectations without committing large payloads. Tests construct padding and repeated elements in memory.
 
 [Envelope tests](../backend/tests/test_batches.py) check exact UTF-8 slices and full structural validation. [PostgreSQL API tests](../backend/tests/test_batch_api.py) check artifact retrieval, counts, pagination, replay, competing sessions, streaming limits and failure recovery. Temporary constraints in isolated schemas force link and child failures. Check for both absence of orphan submissions and survival of earlier successes.
+
+## Digital Transport File
+
+Run `cd backend && uv run --locked --env-file ../.env pytest -q` with the isolated PostgreSQL 16 service. [Domain cases](../backend/tests/test_dita.py) vary events, orders, coverage and blocking findings independently. [REST and database cases](../backend/tests/test_dita_postgres.py) use hand-authored submissions and inspect both trips in a dispute. They cover late arrivals, repeated references, replay, withdrawn matches, missing and inconsistent evidence, partial and split advices, unrelated records, creator lineage and independent page bounds. Count SELECTs for a populated response and verify totals and completeness beyond the last page.

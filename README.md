@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching is available. The derived trip view and frontend remain planned.
+**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching and the derived Digital Transport File are available. The frontend remains planned.
 
 ## Generate a synthetic dataset
 
@@ -74,6 +74,18 @@ POST accepts one application/json message through 256 KiB inclusive, with absent
 GET returns 200 with submission evidence, canonical order JSON or unchanged application/octet-stream bytes. Submission reads may also show pending or failed after interrupted processing. Missing logical links are null. Retrieval does not establish Gold eligibility.
 
 Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
+
+## Digital Transport File (DiTA)
+
+After [matching setup](#exact-matching), use the internal trip ID from a STATUS event.
+
+```sh
+curl "$api/transport-trips/1/digital-transport-file?orders_limit=20&asns_offset=0"
+```
+
+This read-only Silver view returns the trip ID, source, trip reference, `complete`, `covered_orders` and five independent pages. Each of `events`, `orders`, `asns`, `evidence` and `unresolved` accepts its own `_limit` (1–200, default 50) and `_offset` (nonnegative signed bigint, default 0). Each page contains `items`, `total`, `limit` and `offset`. Unknown trips return 404 and invalid bounds return 422. Events sort by time then ID, orders and ASNs by ID, and links by event ID and position followed by ASN ID and line number. Empty pages retain whole-trip totals. New evidence can shift pages between requests.
+
+Check each order's `covered` flag and the unresolved page when the file is incomplete. A matched line can still belong to an excluded advice. See the [membership rules](docs/DATA_MODEL.md#digital-transport-file). Completeness provides no quantity or publication guarantees.
 
 ## Exact matching
 

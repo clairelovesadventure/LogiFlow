@@ -1,6 +1,6 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented alongside the derived trip view. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
@@ -18,9 +18,15 @@ Check both identities before creating a trip. A new trip, event, required refere
 
 Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation remains deferred.
 
+## Digital Transport File under FR-DTF-001
+
+The [query adapter](../backend/dita_store.py) uses one read-only SELECT. PostgreSQL gives all collections, counts and coverage the same statement snapshot under READ COMMITTED. No per-record reads, locks on matching writers, stored membership or cache invalidation are required. The database processes global STATUS ownership before filtering by trip. It groups complete advice line sets before paging, then serializes only bounded pages. The [domain policy](../backend/dita.py) evaluates whole-trip structural counts independently of HTTP and storage.
+
+This implements ADR-014 using existing Silver assertions and decisions. The query checks exact.v1 evidence against canonical facts, including targets from before migration 0007. A new matching policy requires explicit read support. Global decision scans and deep offsets can be expensive at scale. Measure before adding indexes or materialized state.
+
 ## Exact matching under ADR-014 and FR-MAT-001
 
-[Pure rules](../backend/matching.py) consume one assertion and its scoped T1 observation. The [storage adapter](../backend/matching_store.py) reads only canonical rows and previous decisions. Generator configuration, seeds, private manifests and ground truth are outside the matching path. The [exact.v1 policy](DATA_MODEL.md#exact-matching-policy) records direct evidence. A STATUS link originates at an event reference. Any later trip membership would require a distinct derivation. No trip-wide order or ASN links are written.
+[Pure rules](../backend/matching.py) consume one assertion and its scoped T1 observation. The [storage adapter](../backend/matching_store.py) reads only canonical rows and previous decisions. Generator configuration, seeds, private manifests and ground truth are outside the matching path. The [exact.v1 policy](DATA_MODEL.md#exact-matching-policy) records direct evidence. A STATUS link originates at an event reference. DiTA derives trip membership separately. No trip-wide order or ASN links are written.
 
 Transaction A is independent. For a valid unit, Transaction B first acquires PostgreSQL transaction advisory lock (6010, 1), then the existing single-bigint issuer lock. The two-integer key differs from the T1 batch session key (6006, 1). Under READ COMMITTED, a waiting writer sees the preceding commit in its subsequent queries. Either the order is visible to the arriving assertion or the arriving order sees the pending assertion. This serializes even unrelated issuers and limits throughput. A batch releases the matching lock after each child transaction.
 

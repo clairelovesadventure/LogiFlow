@@ -103,7 +103,13 @@ A trip can group multiple orders, ASNs and status events. P0 permits one establi
 
 MatchCandidate records a possible edge, evidence, conflicts, score and rule version. RecordLink records an established typed edge between immutable record versions with decision provenance. Supersede obsolete links and reconsider dependent results. Aggregate each eligible advice line once by material and compatible unit. Keep planned, promised, despatched and received quantities distinct. Report unknown unit conversions as findings.
 
-DigitalTransportFile is a derived trip view. Its completeness is independent of record validity. Without linked ASN evidence it remains incomplete, even with valid orders, status events and T3 confirmations. A candidate ASN does not qualify. Show linked records, ordered events, parties, totals, findings and lineage. Separate unresolved evidence in the analyst view. Trusted retrieval uses eligible published facts and links only.
+### Digital Transport File
+
+Each canonical trip includes its ordered STATUS events, including events with no assertions. Only consistent current matched decisions establish edges. Multiple event references to one order preserve separate evidence and count once for ownership. Two or more distinct trips exclude that order everywhere (`multiple_trips`). Unresolved STATUS assertions remain findings on their own trip.
+
+An ASN enters consideration when at least one scoped assertion points to an order claimed by this trip, including disputed orders. This scope permits reporting missing or conflicting decisions. A shared party or unscoped number alone provides no connection. Every line must have a current established target uniquely owned by this trip. A missing decision, unresolved line, ungrouped order, different trip or disputed target excludes the entire advice. Otherwise valid lines on an excluded advice receive `incomplete_asn`. Findings retain the direct outcome separately from the membership reason.
+
+Each evidence or finding row identifies the canonical event and position or ASN and line, creating submission and artifact, decision ID and rule version when present, and observed order and creator IDs when available. An observed order in a finding grants no membership. Coverage counts distinct grouped orders reached by accepted advices. Structural completeness requires an event, a grouped order, coverage of every grouped order and zero unresolved findings, including blocking conflicts. Validation state, reconciliation and Gold eligibility are independent.
 
 ## Operational records
 

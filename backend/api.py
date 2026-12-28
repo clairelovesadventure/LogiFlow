@@ -17,6 +17,7 @@ from asn import AssertedOrder
 from batch_input import MAX_BATCH_BYTES
 from batches import BatchBusy, get_batch, get_items, submit_batch
 from database import database_engine
+from dita_store import get_file
 from persistence import Submission, submit_asn, submit_status, submit_t1
 from queries import get_advice, get_artifact, get_decisions, get_event, get_order, get_submission, get_trip
 from status import OrderReference
@@ -45,6 +46,67 @@ class SubmissionDetail(BaseModel):
     order_id: int | None
     status_event_id: int | None
     asn_id: int | None
+
+
+class FilePage[T](BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[T]
+
+
+class FileRecord(BaseModel):
+    id: int
+    submission_id: int
+    artifact_id: int
+
+
+class FileEvent(FileRecord):
+    event_id: str
+    event_time: datetime
+    event_type: str
+
+
+class FileOrder(FileRecord):
+    source: str
+    order_number: str
+    covered: bool
+
+
+class FileAdvice(FileRecord):
+    source: str
+    advice_number: str
+
+
+class FileLink(BaseModel):
+    status_event_id: int | None
+    reference_position: int | None
+    asn_id: int | None
+    asn_line_number: str | None
+    decision_id: int | None
+    rule_version: str | None
+    outcome: str | None
+    reason: str | None
+    observed_order_id: int | None
+    target_line_number: str | None
+    submission_id: int
+    artifact_id: int
+    observed_submission_id: int | None
+    observed_artifact_id: int | None
+    finding: str | None
+
+
+class DigitalTransportFile(BaseModel):
+    id: int
+    source: str
+    trip_reference: str
+    complete: bool
+    covered_orders: int
+    events: FilePage[FileEvent]
+    orders: FilePage[FileOrder]
+    asns: FilePage[FileAdvice]
+    evidence: FilePage[FileLink]
+    unresolved: FilePage[FileLink]
 
 
 class EventSummary(BaseModel):
@@ -289,6 +351,30 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         offset: int = Query(0, ge=0, le=2**63 - 1),
     ) -> TripDetail:
         return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id), limit, offset)))
+
+    @app.get("/api/v1/transport-trips/{id}/digital-transport-file", responses=reads)
+    def digital_transport_file(
+        id: str,
+        events_limit: int = Query(50, ge=1, le=200),
+        events_offset: int = Query(0, ge=0, lt=2**63),
+        orders_limit: int = Query(50, ge=1, le=200),
+        orders_offset: int = Query(0, ge=0, lt=2**63),
+        asns_limit: int = Query(50, ge=1, le=200),
+        asns_offset: int = Query(0, ge=0, lt=2**63),
+        evidence_limit: int = Query(50, ge=1, le=200),
+        evidence_offset: int = Query(0, ge=0, lt=2**63),
+        unresolved_limit: int = Query(50, ge=1, le=200),
+        unresolved_offset: int = Query(0, ge=0, lt=2**63),
+    ) -> DigitalTransportFile:
+        row = get_file(
+            app.state.db, resource_id(id),
+            events_limit=events_limit, events_offset=events_offset,
+            orders_limit=orders_limit, orders_offset=orders_offset,
+            asns_limit=asns_limit, asns_offset=asns_offset,
+            evidence_limit=evidence_limit, evidence_offset=evidence_offset,
+            unresolved_limit=unresolved_limit, unresolved_offset=unresolved_offset,
+        )
+        return DigitalTransportFile.model_validate(found(row))
 
     @app.get("/api/v1/matching-decisions", responses=errors | {400: {"model": Error}})
     def decisions(

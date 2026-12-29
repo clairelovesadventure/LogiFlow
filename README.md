@@ -42,6 +42,18 @@ Each ignored `benchmarks/results/<run-id>/` contains an input-only read-only cop
 
 The two Tiny runs produced byte-identical predictions. Demo recovered 90 of 200 clean links and all 90 observable positives with zero false positives. See the [evaluation protocol and measured results](docs/TEST_STRATEGY.md#development-baseline) for denominators and limitations. These are synthetic development measurements. Candidate comparison remains planned.
 
+### Optional advisory export
+
+For an approved development experiment, select a development delivery explicitly. From `backend/` use a fresh run and its printed run ID.
+
+```sh
+uv run --locked --env-file ../.env python -m evaluation.runner "$dataset" --candidates
+uv run --locked python -m evaluation.scorer "$run_id"
+uv run --locked python -m evaluation.candidate_scorer "$run_id"
+```
+
+The optional phase uses the same isolated PostgreSQL 16 schema after the last arrival. It adds frozen `candidate_predictions.json` and `candidate_timing.json`. The offline candidate scorer writes `candidate_report.json` independently of baseline accuracy. Compare prediction bytes across repetitions and keep timing separate. A baseline-only run cannot be scored for candidates. See [candidate metrics](docs/TEST_STRATEGY.md#candidate-retrieval-evaluation) for label populations and tie handling. Full development experiments and held-out comparisons remain pending.
+
 ## Local development
 
 Use Python 3.12, uv and Docker Compose. From the repository root, copy .env.example to .env if absent and set distinct local passwords. Keep .env private. Compose reads it automatically. Pass it to uv for Python commands.

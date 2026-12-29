@@ -51,7 +51,7 @@ Test every ingestion boundary, source retrieval, reprocessing lineage and a deni
 
 ## Development baseline
 
-Use the [development commands](../README.md#evaluate-exactv1-on-development-inputs) for the frozen exact.v1 baseline. The [runner](../backend/evaluation/runner.py) accepts a generated dataset ID only. The stager checks one-based arrival order, routes, instance paths and exact message inventory. It rejects symlinked messages. It copies only arrival.json and the listed raw messages, makes files and directories read-only and processes that copy. Neither the runner nor its input loader imports the generator or scorer. Malformed message bytes reach the declared submission service unchanged.
+Use the [development commands](../README.md#evaluate-exactv1-on-development-inputs) for the frozen exact.v1 baseline. The [runner](../backend/evaluation/runner.py) accepts a generated dataset ID and an optional `--candidates` flag. The stager checks one-based arrival order, routes, instance paths and exact message inventory. It rejects symlinked messages. It copies only arrival.json and the listed raw messages, makes files and directories read-only and processes that copy. Neither the runner nor its input loader imports the generator or scorer. Malformed message bytes reach the declared submission service unchanged.
 
 This is operational separation. A process with the same account could change permissions or access other workspace paths. Use a separate account or filesystem sandbox with only the staged input, required runtime code, test credentials and a fresh output directory for enforced isolation. The runner has no access to split metadata through its input contract. Select development deliveries explicitly. The scorer checks the development split before opening labels. No held-out scoring or tuning was performed.
 
@@ -155,3 +155,29 @@ Append a new matching decision, verify immediate invisibility, then force the re
 ## Candidate REST regression coverage
 
 [HTTP tests](../backend/tests/test_ranking_api.py) use isolated PostgreSQL 16 schemas. Check idempotent POST, read-only GET, empty history, ties, conflicts, overflow, unavailable creator evidence and exact decision transitions. Commit a late order between source and pool queries. The active read retains its original snapshot and the next read suppresses stale recommendations. Verify historical evidence remains available. Check required OpenAPI discriminators, nested decimal identities above 2^53, maximum signed bigint IDs and offsets, malformed resources, pagination and sanitized failures. These tests exercise advisory behavior without scoring any dataset.
+
+## Candidate retrieval evaluation
+
+The [optional runner phase](../backend/evaluation/candidate_export.py) starts after the last baseline submission and the final exact prediction snapshot. It refreshes each current unresolved assertion in the dedicated schema and checks the current fingerprint and evaluation identity before export. A failure aborts completion. An assertion resolved by a late order contributes no historical pending recommendation. The runner compares final exact predictions again after candidate processing. Retrieval cannot establish a relationship or affect DiTA, reconciliation or Gold.
+
+The deterministic `candidate-predictions.v1` document names `rank.v1` and `exact.v1`. Its evaluations use the baseline business keys, one per ASN line or STATUS reference. Rows include outcome, reason, bounded pool size, overflow flag, top tie count and target keys with integer scores and competition ranks. Sort sources by business key and targets by descending score then business key. Use neither generated IDs nor timestamps. Measure candidate elapsed time separately with perf_counter_ns, including inventory lookup, refresh, current verification, projection and ordering. Each latency sample covers one refresh through projection. Timing excludes file writes and scoring.
+
+The completion marker binds both new read-only files by SHA-256, records the evaluation count and extends the runner fingerprint to include ranking, storage and export code. The [offline scorer](../backend/evaluation/candidate_scorer.py) verifies the baseline freeze, candidate files, versions, counts, timing and row structure before opening development labels. It reuses independent input, manifest, label and graph verification. Duplicate source or target identities, invalid business keys, inconsistent outcome, pool size, score, tie count or semantic rank fail validation. A valid inventory with missing or unexpected predictions is still scored. Existing operational isolation and trusted-manifest limitations apply.
+
+### Predeclared denominators
+
+The [metrics](../backend/evaluation/candidate_metrics.py) use final labels independently of ingestion success and exported decisions. Count each STATUS position separately. Both populations report their denominator, proposed and retrieved counts, coverage, retrieval recall and raw hits at each K.
+
+| Label | Treatment |
+|---|---|
+| ambiguous, unknown_scope | Primary and broader positives |
+| incompatible_order | Broader positives only, including blocked contradictions |
+| unmatched | Genuine negative denominator |
+| explicit, pending_then_explicit | Baseline positives outside candidate eligibility |
+| Invalid messages and replays | Count separately by occurrence, exclude from retrieval denominators |
+
+For each true target, best position equals one plus the number of strictly higher scores. Worst position equals the number scoring at least as high. At K in 1, 3 and 5, optimistic hits require best position at most K and guaranteed hits require worst position at most K. Divide each count by the full population size. Missing, blocked, overflowing, empty or wrong-only results give zero hits. Undefined rates are JSON null. Two indistinguishable top candidates containing the true target give one optimistic and zero guaranteed hits at K=1 regardless of display order.
+
+Expected identities comprise broader positives and negatives. Report missing and unexpected identities explicitly. Abstentions count expected identities without proposals, including missing predictions. Outcome counts describe returned expected evaluations. Ambiguity rate uses nonempty expected evaluations. Negative proposal rate counts negatives with any proposal divided by all negatives. Unsupported recommendations count individual proposals outside the primary population. Wrong targets count nontruth alternatives on broader positives. These diagnostics can overlap. Report overall, relationship type, observation and fault slices. Candidate retrieval earns no automatic matching credit.
+
+[Manual regressions](../backend/tests/test_candidate_evaluation.py) exercise tie boundaries, missing and malformed predictions, stable exports with different surrogate IDs, stale suppression, frozen checksums, processor isolation and preservation of trusted results. No candidate experiment results are claimed. FR-EVAL-001 remains open pending the approved held-out comparison.

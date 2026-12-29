@@ -50,7 +50,10 @@ def frozen_run(directory: Path) -> tuple[dict, list, dict, dict]:
         require((receipt["instance"], receipt["kind"]) == (entry["instance"], ROUTES[entry["route"]])
                 and receipt["status"] in {"created", "duplicate", "parse_error", "validation_error", "conflict"}
                 and isinstance(receipt["issues"], list), "submission mismatch")
+    require(isinstance(predictions.get("decisions"), list), "invalid decision inventory")
     for d in predictions["decisions"]:
+        require(isinstance(d, dict) and isinstance(d.get("source"), list)
+                and len(d["source"]) == 4, "invalid decision source")
         kind, issuer, number, slot = d["source"]
         require(d["rule_version"] == meta["rule_version"] and isinstance(d["reason"], str)
                 and d["reason"] and d["outcome"] in {"matched", "conflict", "pending", "unmatched"}
@@ -82,7 +85,7 @@ def verified_truth(root: Path, meta: dict) -> tuple[dict, dict]:
     return manifest, read_json(raw)
 
 
-def graph(labels: dict, manifest: dict, arrivals: list[dict]) -> tuple[list[Case], dict, dict]:
+def graph(labels: dict, manifest: dict, arrivals: list[dict]) -> tuple[list[Case], dict]:
     """Recover business identities from independent clean graph and instance annotations."""
     instances = labels["instances"]
     kinds = {e["instance"]: ROUTES[e["route"]] for e in arrivals}
@@ -100,7 +103,7 @@ def graph(labels: dict, manifest: dict, arrivals: list[dict]) -> tuple[list[Case
     expected = {**dict.fromkeys(orders, "T1"), **dict.fromkeys(events, "STATUS"),
                 **dict.fromkeys(lines, "ASN")}
     require(len(expected) == counts["clean"] == len(orders)+len(events)+len(lines), "clean inventory mismatch")
-    cases, seen, per_instance = [], {}, {}
+    cases, seen = [], {}
     for key, kind in kinds.items():
         item = instances[key]
         canonical, category = item["canonical"], item["observable"]
@@ -133,23 +136,26 @@ def graph(labels: dict, manifest: dict, arrivals: list[dict]) -> tuple[list[Case
                 require(line["order"] in orders and all(target), "unknown clean target")
             require((target is None) == (category == "unmatched"), "inconsistent negative")
             edges = [Case((kind, line["supplier"], canonical, line["line"]), target, category, fault)]
-        per_instance[key] = edges
         cases.extend(edges)
     require(seen.keys() == expected.keys(), "missing clean instances")
-    return cases, per_instance, faults
+    return cases, faults
 
 
 def report(labels: dict, manifest: dict, arrivals: list, predictions: dict) -> dict:
-    cases, per_instance, faults = graph(labels, manifest, arrivals)
+    cases, faults = graph(labels, manifest, arrivals)
     receipts, decisions = predictions["submissions"], predictions["decisions"]
-    expected_sources = {case.source for r in receipts if r["status"] == "created"
-                        for case in per_instance.get(r["instance"], [])}
-    require({tuple(d["source"]) for d in decisions} == expected_sources,
-            "missing or unexpected final decision identities")
+    # A missing decision or an invented source is a model error. Group each
+    # prediction once without using submission success to define eligibility.
+    sources = {c.source: c for c in cases}
 
-    def subset(group: list[Case]) -> dict:
-        keys = {c.source for c in group}
-        return measure(group, [d for d in decisions if tuple(d["source"]) in keys])
+    def breakdown(attribute: str, categories: set[str]) -> dict:
+        groups = {key: [] for key in categories}
+        for decision in decisions:
+            case = sources.get(tuple(decision["source"]))
+            key = getattr(case, attribute) if case else "unexpected"
+            groups.setdefault(key, []).append(decision)
+        return {key: measure([c for c in cases if getattr(c, attribute) == key], rows)
+                for key, rows in sorted(groups.items())}
 
     instances = labels["instances"]
     actual = Counter(r["status"] for r in receipts)
@@ -167,19 +173,18 @@ def report(labels: dict, manifest: dict, arrivals: list, predictions: dict) -> d
     invalid = sum(i["observable"] in INVALID for i in instances.values())
     replays = sum(i["replay_of"] is not None for i in instances.values())
     by_fault = {}
-    for fault in sorted(set(faults.values()) | {"none"}):
+    for fault, metrics in breakdown("fault", set(faults.values()) | {"none"}).items():
         rows = [r for r in receipts if faults.get(r["instance"], "none") == fault]
-        group = [c for c in cases if c.fault == fault]
-        by_fault[fault] = dict(submissions=dict(Counter(r["status"] for r in rows)),
-                               metrics=subset(group))
+        by_fault[fault] = dict(submissions=dict(Counter(r["status"] for r in rows)), metrics=metrics)
     return dict(
         submissions=dict(actual), excluded_invalid=invalid, excluded_replays=replays,
         submission_mismatches=mismatches,
-        overall=subset(cases),
-        by_type={kind: subset([c for c in cases if c.source[0] == kind]) for kind in ("ASN", "STATUS")},
+        overall=measure(cases, decisions),
         by_fault=by_fault,
-        by_observation={label: subset([c for c in cases if c.observable == label])
-                        for label in sorted({c.observable for c in cases})},
+        by_type={kind: measure([c for c in cases if c.source[0] == kind],
+                               [d for d in decisions if d["source"][0] == kind])
+                 for kind in ("ASN", "STATUS")},
+        by_observation=breakdown("observable", {c.observable for c in cases}),
     )
 
 

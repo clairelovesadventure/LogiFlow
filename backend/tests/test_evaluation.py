@@ -63,7 +63,7 @@ def test_undefined_and_excluded():
     assert invalid["observable"]["fn"] == 0
 
 
-def manual_run(tmp_path):
+def manual_run(tmp_path, *, decisions=None):
     """One explicit line, one invalid line and one replay of the original T1."""
     from evaluation.artifacts import checksums, digest, encode, stage, write
 
@@ -104,9 +104,10 @@ def manual_run(tmp_path):
                     sha256={"generated/"+k: v for k, v in hashes.items()} |
                            {"ground_truth/labels.json": digest(encode(labels))})
     (root / "private" / dataset / "manifest.json").write_bytes(encode(manifest))
+    if decisions is None:
+        decisions = [decision(ASN, LINE), decision(FIRST, ORDER)]
     predictions = dict(rule_version="exact.v1", submissions=receipts,
-                       decisions=[decision(s, t) | {"rule_version": "exact.v1"}
-                                  for s, t in [(ASN, LINE), (FIRST, ORDER)]])
+                       decisions=[d | {"rule_version": "exact.v1"} for d in decisions])
     pred_hash = write(run / "predictions.json", predictions)
     timing_hash = write(run / "timing.json", dict(samples=5, latency_ns=[1]*5, elapsed_ns=10,
                                                    per_second=5e8, p50_ms=1e-6, p95_ms=1e-6))
@@ -129,11 +130,62 @@ def test_independent_inventory_and_denominators(tmp_path):
     assert result["overall"]["observable"]["fn"] == 0
     assert result["by_fault"]["duplicate"]["submissions"] == {"duplicate": 1}
     predictions["decisions"].pop()
-    with pytest.raises(ValueError, match="missing"):
-        report(labels, manifest, arrivals, predictions)
+    missing = report(labels, manifest, arrivals, predictions)
+    assert missing["overall"]["missing_decisions"] == 1
+    assert missing["overall"]["clean"]["fn"] == 2
+    assert missing["overall"]["observable"]["fn"] == 1
+    assert missing["by_type"]["STATUS"]["abstentions"] == 1
+    assert missing["by_fault"]["none"]["metrics"]["missing_decisions"] == 1
     # A processing rejection cannot shrink the independently declared denominator.
     predictions["submissions"][-1]["status"] = "conflict"
     assert report(labels, manifest, arrivals, predictions)["overall"]["coverage"] == .5
+
+
+def score_manual(tmp_path, monkeypatch, decisions):
+    from evaluation import scorer
+
+    run, _ = manual_run(tmp_path, decisions=decisions)
+    monkeypatch.setattr(scorer, "RESULTS", tmp_path)
+    monkeypatch.setattr(scorer, "ROOT", tmp_path)
+    return scorer.score(run.name)
+
+
+def test_empty_frozen_decisions_are_misses(tmp_path, monkeypatch):
+    result = score_manual(tmp_path, monkeypatch, [])
+    overall = result["overall"]
+    assert overall["missing_decisions"] == overall["abstentions"] == 2
+    assert overall["clean"]["fn"] == 3 and overall["observable"]["fn"] == 2
+    assert overall["coverage"] == 0 and overall["clean"]["precision"] is None
+
+
+@pytest.mark.parametrize("extra, target", [(SECOND, ORDER), (("ASN", "other", "A", "01"), LINE)])
+def test_unexpected_links_survive_report_grouping(tmp_path, monkeypatch, extra, target):
+    # Replace the expected STATUS decision with two copies of an extraneous prediction.
+    unexpected = decision(extra, target)
+    result = score_manual(tmp_path, monkeypatch, [decision(ASN, LINE), unexpected, unexpected])
+    overall = result["overall"]
+    assert overall["clean"]["tp"] == overall["clean"]["fp"] == 1
+    assert overall["clean"]["fn"] == 2
+    assert overall["observable"] == dict(tp=1, fp=1, fn=1, precision=.5, recall=.5, f1=.5)
+    assert overall["unsupported_links"] == overall["duplicate_links"] == 1
+    assert overall["missing_decisions"] == 1 and overall["coverage"] == .5
+    assert result["by_type"][extra[0]]["clean"]["fp"] == 1
+    assert result["by_fault"]["unexpected"]["metrics"]["clean"]["fp"] == 1
+    assert result["by_observation"]["unexpected"]["eligible_messages"] == 0
+
+
+def test_invalid_source_link_keeps_its_label(tmp_path, monkeypatch):
+    invalid = ("ASN", "supplier", "B", "01")
+    result = score_manual(tmp_path, monkeypatch, [decision(invalid, LINE)])
+    group = result["by_fault"]["invalid_quantity"]["metrics"]
+    assert group["clean"]["tp"] == 1 and group["observable"]["fp"] == 1
+    assert group["unsupported_links"] == 1 and group["eligible_messages"] == 0
+    assert result["overall"]["coverage"] == 0
+
+
+def test_malformed_frozen_target_still_rejected(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="invalid target"):
+        score_manual(tmp_path, monkeypatch, [decision(ASN, ORDER)])
 
 
 @pytest.mark.parametrize("file", ["input", "labels", "predictions", "timing"])

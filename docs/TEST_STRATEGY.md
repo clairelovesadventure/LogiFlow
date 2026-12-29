@@ -1,6 +1,6 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Independent exact.v1 development evaluation is implemented. Ranked comparison remains planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Independent exact.v1 development evaluation is implemented. Development comparison is complete. Held-out comparison remains planned.
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
 
@@ -8,7 +8,7 @@ Run the [complete locked suite](../README.md#local-development) with TEST_DB_PAS
 
 [Manual rule cases](../data/fixtures/matching/expected.json) give kind, reference overrides, expected outcome and reason. The base order is O1 / 007 at P1 for S1 with line 01 and material A. [Domain tests](../backend/tests/test_matching.py) keep this evidence independent of the generator. [Sequence expectations](../data/fixtures/matching/sequence.json) list current outcomes after each arrival, ordered by STATUS event and position then ASN and line number.
 
-[PostgreSQL tests](../backend/tests/test_matching_postgres.py) exercise two issuers, leading zeros, split despatches, late matches and contradictions, replays, concurrent arrivals, failure rollback on each route, migration from populated 0005, repeat backfill and paginated REST provenance. Direct SQL tests attempt to substitute another issuer, order number or existing line, including changes to both target and evidence. Upgrade a populated 0006 schema with target-only errors and verify one corrective decision per reference, unchanged history and zero writes on repeat. Check observed creator provenance for conflicts and null provenance on earlier pending decisions. Count current matched decisions separately from historical rows. Run the [locked suite](../README.md#local-development) with PostgreSQL 16. Ranking, ambiguity evaluation and held-out scoring remain planned.
+[PostgreSQL tests](../backend/tests/test_matching_postgres.py) exercise two issuers, leading zeros, split despatches, late matches and contradictions, replays, concurrent arrivals, failure rollback on each route, migration from populated 0005, repeat backfill and paginated REST provenance. Direct SQL tests attempt to substitute another issuer, order number or existing line, including changes to both target and evidence. Upgrade a populated 0006 schema with target-only errors and verify one corrective decision per reference, unchanged history and zero writes on repeat. Check observed creator provenance for conflicts and null provenance on earlier pending decisions. Count current matched decisions separately from historical rows. Run the [locked suite](../README.md#local-development) with PostgreSQL 16. Held-out scoring remains planned.
 
 ## Synthetic generator
 
@@ -51,7 +51,7 @@ Test every ingestion boundary, source retrieval, reprocessing lineage and a deni
 
 ## Development baseline
 
-Use the [development commands](../README.md#evaluate-exactv1-on-development-inputs) for the frozen exact.v1 baseline. The [runner](../backend/evaluation/runner.py) accepts a generated dataset ID only. The stager checks one-based arrival order, routes, instance paths and exact message inventory. It rejects symlinked messages. It copies only arrival.json and the listed raw messages, makes files and directories read-only and processes that copy. Neither the runner nor its input loader imports the generator or scorer. Malformed message bytes reach the declared submission service unchanged.
+Use the [development commands](../README.md#evaluate-exactv1-on-development-inputs) for the frozen exact.v1 baseline. The [runner](../backend/evaluation/runner.py) accepts a generated dataset ID and an optional `--candidates` flag. The stager checks one-based arrival order, routes, instance paths and exact message inventory. It rejects symlinked messages. It copies only arrival.json and the listed raw messages, makes files and directories read-only and processes that copy. Neither the runner nor its input loader imports the generator or scorer. Malformed message bytes reach the declared submission service unchanged.
 
 This is operational separation. A process with the same account could change permissions or access other workspace paths. Use a separate account or filesystem sandbox with only the staged input, required runtime code, test credentials and a fresh output directory for enforced isolation. The runner has no access to split metadata through its input contract. Select development deliveries explicitly. The scorer checks the development split before opening labels. No held-out scoring or tuning was performed.
 
@@ -151,3 +151,112 @@ Exercise uncovered lines, missing comparisons after ARRIVED, late targets, super
 Run the complete locked suite on the isolated PostgreSQL 16 service. [Hand-authored expectations](../data/fixtures/publication/expected.json) and [REST and database tests](../backend/tests/test_publication.py) cover exact split and fractional amounts, large sums, original units, independent sibling lines, disputed trips, replay, creator identity, malformed or swapped artifacts, normalization, missing evidence and blocking issues. Check counts across bounded pages and keep newly ingested Silver lines outside current Gold.
 
 Append a new matching decision, verify immediate invisibility, then force the replacement audit insert to fail after retirement. Assert the original version remains open and no transition survives. Retry and inspect the complete event sequence. Replace an obsolete legacy target under another order and verify shared ASN-line history. Exercise two concurrent requests while a matching transaction holds the shared lock. Test upgrade from populated 0007, wrong-target constraints, immutable snapshots, append-only audit and downgrade refusal in disposable test schemas.
+
+## Candidate REST regression coverage
+
+[HTTP tests](../backend/tests/test_ranking_api.py) use isolated PostgreSQL 16 schemas. Check idempotent POST, read-only GET, empty history, ties, conflicts, overflow, unavailable creator evidence and exact decision transitions. Commit a late order between source and pool queries. The active read retains its original snapshot and the next read suppresses stale recommendations. Verify historical evidence remains available. Check required OpenAPI discriminators, nested decimal identities above 2^53, maximum signed bigint IDs and offsets, malformed resources, pagination and sanitized failures. These tests exercise advisory behavior without scoring any dataset.
+
+## Candidate retrieval evaluation
+
+The [optional runner phase](../backend/evaluation/candidate_export.py) starts after the last baseline submission and the final exact prediction snapshot. It refreshes each current unresolved assertion in the dedicated schema and checks the current fingerprint and evaluation identity before export. A failure aborts completion. An assertion resolved by a late order contributes no historical pending recommendation. The runner compares final exact predictions again after candidate processing. Retrieval cannot establish a relationship or affect DiTA, reconciliation or Gold.
+
+The deterministic `candidate-predictions.v1` document names `rank.v1` and `exact.v1`. Its evaluations use the baseline business keys, one per ASN line or STATUS reference. Rows include outcome, reason, bounded pool size, overflow flag, top tie count and target keys with integer scores and competition ranks. Sort sources by business key and targets by descending score then business key. Use neither generated IDs nor timestamps. Measure candidate elapsed time separately with perf_counter_ns, including inventory lookup, refresh, current verification, projection and ordering. Each latency sample covers one refresh through projection. Timing excludes file writes and scoring.
+
+The completion marker binds both new read-only files by SHA-256, records the evaluation count and extends the runner fingerprint to include ranking, storage and export code. The [offline scorer](../backend/evaluation/candidate_scorer.py) verifies the baseline freeze, candidate files, versions, counts, timing and row structure before opening development labels. It reuses independent input, manifest, label and graph verification. Duplicate source or target identities, invalid business keys, inconsistent outcome, pool size, score, tie count or semantic rank fail validation. A valid inventory with missing or unexpected predictions is still scored. Existing operational isolation and trusted-manifest limitations apply.
+
+### Cross-artifact integrity
+
+Before writing candidate files, the runner requires a one-to-one correspondence between the final unresolved exact sources and exported evaluations, including blocked and empty results. Both sides use complete business keys. Candidate scoring checks both verified inventories before loading private manifests or labels. Duplicate final source keys or a candidate evaluation for an already matched decision invalidate the candidate run. Baseline-only scoring retains its independent anomaly handling.
+
+The candidate report's `inventory` compares artifacts independently of the label-based `missing` and `unexpected` diagnostics. It lists `missing_evaluations` for unresolved exact decisions without an evaluation and `orphan_sources` for evaluations absent from the final exact inventory. It records `missing_count`, `orphan_count` and `orphan_recommendations`. Raw outcome and proposal diagnostics retain orphan rows. Coverage, retrieval recall and both Top-K bounds exclude orphan targets in every slice. Missing and orphan predictions for labelled positives therefore earn zero hits without shrinking either denominator.
+
+The manual regression holds the labelled positive and correct target fixed while varying the frozen source inventories. A matched source fails before label access, an orphan and a missing evaluation receive zero credit, and a valid unique top target earns guaranteed credit. Runner checks also cover substitutions with the same row count.
+
+### Predeclared denominators
+
+The [metrics](../backend/evaluation/candidate_metrics.py) use final labels independently of ingestion success and exported decisions. Count each STATUS position separately. Both populations report their denominator, proposed and retrieved counts, coverage, retrieval recall and raw hits at each K.
+
+| Label | Treatment |
+|---|---|
+| ambiguous, unknown_scope | Primary and broader positives |
+| incompatible_order | Broader positives only, including blocked contradictions |
+| unmatched | Genuine negative denominator |
+| explicit, pending_then_explicit | Baseline positives outside candidate eligibility |
+| Invalid messages and replays | Count separately by occurrence, exclude from retrieval denominators |
+
+For each true target, best position equals one plus the number of strictly higher scores. Worst position equals the number scoring at least as high. At K in 1, 3 and 5, optimistic hits require best position at most K and guaranteed hits require worst position at most K. Divide each count by the full population size. Missing, blocked, overflowing, empty or wrong-only results give zero hits. Undefined rates are JSON null. Two indistinguishable top candidates containing the true target give one optimistic and zero guaranteed hits at K=1 regardless of display order.
+
+Expected identities comprise broader positives and negatives. Report missing and unexpected identities explicitly. Abstentions count expected identities without proposals, including missing predictions. Outcome counts describe returned expected evaluations. Ambiguity rate uses nonempty expected evaluations. Negative proposal rate counts negatives with any proposal divided by all negatives. Unsupported recommendations count individual proposals outside the primary population. Wrong targets count nontruth alternatives on broader positives. These diagnostics can overlap. Report overall, relationship type, observation and fault slices. Candidate retrieval earns no automatic matching credit.
+
+[Manual regressions](../backend/tests/test_candidate_evaluation.py) exercise tie boundaries, missing and malformed predictions, stable exports with different surrogate IDs, stale suppression, frozen checksums, processor isolation and preservation of trusted results. FR-EVAL-001 remains open pending the approved held-out comparison.
+
+## Development comparison
+
+Task 016.5 used commit `3fbe54883b0a6790c8bafb690f1ef14d1a8e0adf`, unchanged `exact.v1` and `rank.v1`, and the original Task 015 development deliveries. Tiny used seed 7111 and Demo 7381. All five sequential runs used fresh retained PostgreSQL 16 schemas. All predictions and timings were frozen and verified before either scorer ran. No run failed. No thresholds or weights changed.
+
+Exact files compared byte-identically across the three Tiny runs and across the two Demo runs. Both input inventories and exact prediction hashes matched the earlier Task 015 runs. Tiny candidate bytes also matched across repetitions. Overall, type, observation and fault metrics agreed within each repeated comparison. Counts below describe each profile once.
+
+### Automatic matching at final cutoff
+
+| Profile | Truth | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Tiny | Clean | 9 | 0 | 11 | 100% | 45% | 62.07% |
+| Tiny | Observable | 9 | 0 | 0 | 100% | 100% | 100% |
+| Demo | Clean | 90 | 0 | 110 | 100% | 45% | 62.07% |
+| Demo | Observable | 90 | 0 | 0 | 100% | 100% | 100% |
+
+Message coverage was 6/16 and 60/160 (37.5%). Reference coverage was 9/19 and 90/190 (47.37%). STATUS recovered 6/8 and 60/80 clean references, including all 2 and 20 delayed references. ASN recovered 3/12 and 30/120. All eligible STATUS events were fully linked. No unsupported automatic links, incorrect targets, duplicate links or decisions, missing decisions or submission outcome mismatches occurred.
+
+Tiny and Demo had respectively 24 and 240 creations, 2 and 20 duplicate submissions, 3 and 30 validation failures and 1 and 10 parse failures. Replays added no links. Invalid event times removed 2 and 20 STATUS edges. Missing fields, invalid quantities and malformed JSON each removed 1 and 10 ASN edges. Remaining clean misses are the broader positives below.
+
+### Advisory retrieval at final cutoff
+
+Each K column gives optimistic / guaranteed hit counts over N. Coverage counts sources receiving proposals. Retrieval counts sources whose true target appeared anywhere. These populations differ from automatic matching denominators.
+
+| Profile | Population | N | Coverage | Retrieval | K=1 | K=3 | K=5 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Tiny | Primary | 5 | 5/5 | 5/5 | 5 / 1 | 5 / 5 | 5 / 5 |
+| Tiny | Broader | 6 | 5/6 | 5/6 | 5 / 1 | 5 / 5 | 5 / 5 |
+| Demo | Primary | 50 | 50/50 | 50/50 | 50 / 10 | 50 / 50 | 50 / 50 |
+| Demo | Broader | 60 | 50/60 | 50/60 | 50 / 10 | 50 / 50 | 50 / 50 |
+
+All 10 Tiny and 100 Demo unresolved references were ASN lines. STATUS candidate recall is undefined. Unfaulted hidden references produced 4 and 40 two-way top ties, each containing one wrong alternative. Unknown issuer faults produced 1 and 10 correct singletons. Ambiguity was 80% of nonempty results. Primary optimistic / guaranteed Recall@1 was 100% / 20%. Broader Recall@1 was 83.33% / 16.67%. Both bounds at K=3 and K=5 were 100% primary and 83.33% broader.
+
+Contradictions blocked 1 and 10 positives. Genuine negatives received 0/4 and 0/40 proposals. Together these accounted for 5/10 and 50/100 abstentions. There were 4 and 40 wrong candidate targets, all tied alternatives inside the primary population. Unsupported recommendations, overflow, insufficient evidence outcomes, missing or unexpected predictions, missing evaluations, orphan sources and orphan recommendations were all zero. Candidate retrieval established no links.
+
+### Measured phase timings
+
+Apple M4 Pro, 24 GiB RAM, macOS 15.1.1 arm64, Python 3.12.12 and local PostgreSQL 16.16 aarch64. The baseline phase measures messages. The candidate phase measures unresolved references including refresh and verification. Rates divide sample count by phase seconds. Nearest-rank percentiles use the raw nanosecond samples retained in the ignored run directories.
+
+| Run | Phase | Samples | Seconds | Units/s | p50 ms | p95 ms |
+|---|---|---:|---:|---:|---:|---:|
+| Tiny control | Ingestion | 30 | 0.175555 | 170.89 | 5.952 | 10.040 |
+| Tiny A | Ingestion | 30 | 0.172521 | 173.89 | 5.941 | 8.591 |
+| Tiny A | Candidates | 10 | 0.077914 | 128.35 | 7.673 | 8.491 |
+| Tiny B | Ingestion | 30 | 0.190044 | 157.86 | 6.133 | 8.981 |
+| Tiny B | Candidates | 10 | 0.070478 | 141.89 | 7.101 | 8.160 |
+| Demo control | Ingestion | 300 | 1.642708 | 182.63 | 5.777 | 7.781 |
+| Demo candidates | Ingestion | 300 | 1.794876 | 167.14 | 6.211 | 8.215 |
+| Demo candidates | Candidates | 100 | 1.081169 | 92.49 | 9.904 | 16.101 |
+
+The fixed order, small samples, caches and shared local resources limit timing comparisons. Only one Demo candidate run was measured. These synthetic single-line development scenarios contain deliberately indistinguishable alternatives and no unresolved STATUS examples. They cannot establish production capacity, real-world accuracy or held-out performance.
+
+### Reproducibility fingerprints
+
+SHA-256 values below cover canonical input inventories, deterministic files and the runtime source sets. Candidate mode additionally fingerprints ranking and export code. Run IDs, schemas and raw samples stay in ignored artifacts.
+
+| Artifact | SHA-256 |
+|---|---|
+| Tiny canonical configuration | `c3785f44254999f77f459e121eda5502d83d22616f2d0270a979d4676ee83803` |
+| Tiny input inventory | `1c617b879dc477ecad5a7d4ecb2c190d140c8d8e7b6633ab65a66ed5b108502a` |
+| Tiny exact predictions | `881b133690a556cf195a48f43d6375f11a4b64b6188cd399b230577f18cbaf33` |
+| Tiny candidate predictions | `b6bc40959cebc6e5cc22c6cde3a7d9ae510e62dd6a3c654533ac80fd2a0776d8` |
+| Demo canonical configuration | `d1dc0ed319519c4f886f5b5ed07220fcdb0ef1a105c0e359fc688dc2e34081db` |
+| Demo input inventory | `9b6620b93e585362c2da5adc20f09f76276df95af8940d9d1a04eb6a016df94e` |
+| Demo exact predictions | `f2db8de45b7d930a4e76e9fc710e1ab8e0bffedf00382a0847e820067dd6dcb7` |
+| Demo candidate predictions | `36ab87ed39c81955696579ae4a98a1f805e0aa8d00db4d807f2fc6039440f283` |
+| Baseline runner | `af9ce476d93c5d924a3327a310f4260a1487aeae9c5d6efdeb34e7a18580b2bf` |
+| Candidate-enabled runner | `9abc9e31734d688f1616ebcda821644202761a5ae91a7b8a81a211e5cd4f2944` |
+| Exact scorer | `4dafababaf172dbe1b864f0807facb9ac121bb5d529fa032b6a85cc72cdf6326` |
+| Candidate scorer | `f319f969615c3b7041d861cf92bc6f5d0b5c9724b8b92f4988300c85a33b978e` |
+| uv.lock | `37da4ed0eed7edf0e3b0fa291063276db10df487423989053c33fd3673aabbe7` |

@@ -88,3 +88,14 @@ def stage(source: Path, destination: Path) -> None:
         path.chmod(0o400)
     for folder in (destination / "messages", destination):
         folder.chmod(0o500)
+
+
+def candidate_inventory(decisions: list[dict], rows: list[dict]) -> tuple[set[tuple], set[tuple]]:
+    """Compare final business keys without labels. Return missing and orphan sources."""
+    exact = {tuple(d["source"]): d["outcome"] for d in decisions}
+    exported = {tuple(row["source"]) for row in rows}
+    require(len(exact) == len(decisions), "duplicate final exact inventory source")
+    require(len(exported) == len(rows), "duplicate candidate inventory source")
+    matched = {key for key, outcome in exact.items() if outcome == "matched"}
+    require(matched.isdisjoint(exported), "candidate evaluation for already matched exact decision")
+    return exact.keys() - matched - exported, exported - exact.keys()

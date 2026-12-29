@@ -40,7 +40,23 @@ uv run --locked python -m evaluation.scorer "$demo"
 
 Each ignored `benchmarks/results/<run-id>/` contains an input-only read-only copy, deterministic `predictions.json`, separate `timing.json`, a `frozen.json` completion record and, after scoring, `report.json`. The scorer checks the frozen files and original development delivery against private checksums. Existing reports cannot be overwritten. Test schemas and files accumulate by design.
 
-The two Tiny runs produced byte-identical predictions. Demo recovered 90 of 200 clean links and all 90 observable positives with zero false positives. See the [evaluation protocol and measured results](docs/TEST_STRATEGY.md#development-baseline) for denominators and limitations. These are synthetic development measurements. Candidate comparison remains planned.
+The two Tiny runs produced byte-identical predictions. Demo recovered 90 of 200 clean links and all 90 observable positives with zero false positives. See the [evaluation protocol and measured results](docs/TEST_STRATEGY.md#development-baseline) for denominators and limitations. These are synthetic development measurements.
+
+### Optional advisory export
+
+For an approved development experiment, select a development delivery explicitly. From `backend/` use a fresh run and its printed run ID.
+
+```sh
+uv run --locked --env-file ../.env python -m evaluation.runner "$dataset" --candidates
+uv run --locked python -m evaluation.scorer "$run_id"
+uv run --locked python -m evaluation.candidate_scorer "$run_id"
+```
+
+The optional phase uses the same isolated PostgreSQL 16 schema after the last arrival. It adds frozen `candidate_predictions.json` and `candidate_timing.json`. The offline candidate scorer writes `candidate_report.json` independently of baseline accuracy. Compare prediction bytes across repetitions and keep timing separate. A baseline-only run cannot be scored for candidates. See [candidate metrics](docs/TEST_STRATEGY.md#candidate-retrieval-evaluation) for label populations and tie handling. For the five-run protocol, run Tiny once without and twice with `--candidates`, then Demo once without and once with it. Freeze and compare all files before invoking either scorer. Score all five baselines and the three candidate exports.
+
+Before freezing, the runner requires exactly one evaluation per unresolved final exact decision. Before opening labels, the candidate scorer rejects evaluations attached to matched decisions. Check the report's `inventory` for missing evaluations and orphan sources. Neither earns retrieval credit.
+
+[Task 016.5](docs/TEST_STRATEGY.md#development-comparison) reproduced the earlier exact predictions byte for byte. On Demo, `rank.v1` retrieved all 50 primary targets, but 40 shared first place with an equally supported alternative. Guaranteed Recall@1 was 10/50 and guaranteed Recall@3 was 50/50. Including 10 blocked contradictions gave 50/60 guaranteed at K=3. None of the 40 genuine negatives received a proposal. These advisory results confer no automatic matching credit. Held-out comparison remains pending.
 
 ## Local development
 
@@ -233,3 +249,22 @@ A competing batch returns 409 before acceptance. Oversized requests return 413 a
 - [Vertical slices](docs/ROADMAP.md) and [engineering guidelines](AGENTS.md)
 
 Only synthetic business data is in scope. No manufacturer affiliation, production readiness or standards compliance is claimed.
+
+## Advisory candidate evaluations
+
+Use an unresolved matching decision ID. POST takes no body and evaluates the current canonical observations under `rank.v1`. Repeating it on unchanged inputs returns the same evaluation with HTTP 200.
+
+```sh
+api=http://127.0.0.1:8000/api/v1
+path="$api/matching-decisions/1/candidate-evaluations"
+curl -X POST "$path"
+curl "$path/current"
+curl "$path?limit=50&offset=0"
+curl "$api/candidate-evaluations/1"
+```
+
+Use the returned evaluation ID for the last request. GET never refreshes. Branch on `state` before using results. A current evaluation may be ambiguous, blocked, empty or overflowing. An unavailable response has HTTP 200, a reason and a null evaluation. After a stale result, explicitly POST again. History lists historical summaries newest first across versions of the same assertion. Limit ranges from 1 to 200 and offset from 0 to 9223372036854775807. Detail always represents historical evidence.
+
+Keep decimal ID strings intact in clients. Equal scores share a semantic rank. Display order breaks no ties. Scores are advisory and cannot establish links or authorize publication. See [ADR-017](docs/adr/017-candidate-ranking.md).
+
+Unknown or malformed IDs return 404. Refresh returns 409 for a superseded decision, established link or unavailable required inputs. Invalid pagination returns 422 and database failures return 503.

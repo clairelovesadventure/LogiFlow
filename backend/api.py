@@ -13,6 +13,8 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+import ranking_api as candidates
+import ranking_store
 from asn import AssertedOrder
 from batch_input import MAX_BATCH_BYTES
 from batches import BatchBusy, get_batch, get_items, submit_batch
@@ -542,6 +544,40 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             unresolved_limit=unresolved_limit, unresolved_offset=unresolved_offset,
         )
         return DigitalTransportFile.model_validate(found(row))
+
+    candidate_path = "/api/v1/matching-decisions/{id}/candidate-evaluations"
+
+    @app.exception_handler(ranking_store.UnknownDecision)
+    async def unknown_decision(request: Request, exc: ranking_store.UnknownDecision):
+        return await request_error(request, RequestError(404, "not_found"))
+
+    @app.post(candidate_path, responses=reads | {409: {"model": Error}})
+    def refresh_candidates(id: str) -> candidates.CurrentCandidateEvaluation:
+        try:
+            row = ranking_store.refresh(app.state.db, resource_id(id))
+        except ranking_store.Unavailable as exc:
+            raise RequestError(409, exc.reason) from None
+        return candidates.CurrentCandidateEvaluation(evaluation=row)
+
+    @app.get(candidate_path + "/current", responses=reads, response_model=candidates.CurrentResponse)
+    def current_candidates(id: str) -> candidates.CurrentResponse:
+        try:
+            row = ranking_store.lookup_current(app.state.db, resource_id(id))
+        except ranking_store.Unavailable as exc:
+            return candidates.UnavailableCandidateEvaluation(reason=exc.reason)
+        return candidates.CurrentCandidateEvaluation(evaluation=row)
+
+    @app.get(candidate_path, responses=reads)
+    def candidate_history(
+        id: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, lt=2**63),
+    ) -> list[candidates.CandidateEvaluationSummary]:
+        rows = ranking_store.history(app.state.db, resource_id(id), limit, offset)
+        return [candidates.CandidateEvaluationSummary.model_validate(row) for row in rows]
+
+    @app.get("/api/v1/candidate-evaluations/{id}", responses=reads)
+    def historical_candidates(id: str) -> candidates.HistoricalCandidateEvaluation:
+        row = found(ranking_store.historical(app.state.db, resource_id(id)))
+        return candidates.HistoricalCandidateEvaluation(evaluation=row)
 
     @app.get("/api/v1/matching-decisions", responses=errors | {400: {"model": Error}})
     def decisions(

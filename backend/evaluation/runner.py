@@ -15,18 +15,23 @@ from database import database_engine
 from matching import RULE_VERSION
 from persistence import submit_asn, submit_status, submit_t1
 
-from .artifacts import BACKEND, RESULTS, ROOT, ROUTES, checksums, digest, encode, identifier, inputs, require, stage, write
+from .artifacts import (
+    BACKEND, RESULTS, ROOT, ROUTES, candidate_inventory, checksums, digest, encode,
+    identifier, inputs, require, stage, write,
+)
 
 SERVICES = {"T1": submit_t1, "STATUS": submit_status, "ASN": submit_asn}
 
 
-def source_identity() -> str:
+def source_identity(candidates: bool = False) -> str:
     # Hash actual runtime sources, including uncommitted changes. Do not walk
     # unrelated generator, scoring, fixture or configuration directories.
     names = ("database.py", "matching.py", "matching_store.py", "message_input.py",
              "persistence.py", "t1.py", "status.py", "status_store.py", "asn.py",
              "asn_store.py", "evaluation/__init__.py", "evaluation/runner.py",
              "evaluation/artifacts.py", "alembic.ini", "uv.lock")
+    if candidates:
+        names += ("ranking.py", "ranking_store.py", "evaluation/candidate_export.py")
     paths = [BACKEND / name for name in names] + list((BACKEND / "migrations").rglob("*.py"))
     return digest(encode({str(p.relative_to(BACKEND)): digest(p.read_bytes()) for p in paths}))
 
@@ -112,7 +117,7 @@ def process(engine: Engine, arrivals: list[dict], files: dict[str, bytes]) -> tu
     return predictions, timing
 
 
-def run(dataset: str) -> str:
+def run(dataset: str, *, candidates: bool = False) -> str:
     dataset = identifier(dataset)
     key = uuid4().hex
     schema = f"evaluation_{key}"
@@ -122,10 +127,19 @@ def run(dataset: str) -> str:
     stage(ROOT / "data/generated" / dataset, directory / "input")
     arrivals, files = inputs(directory / "input")
     hashes = checksums(files)
-    fingerprint = source_identity()
+    fingerprint = source_identity(candidates)
+    extra = {}
     with isolated_database(schema) as (engine, version):
         predictions, timing = process(engine, arrivals, files)
-    require(source_identity() == fingerprint, "runner sources changed during run")
+        if candidates:
+            from .candidate_export import export, freeze
+
+            ranked, candidate_timing = export(engine)
+            require(final_decisions(engine) == predictions["decisions"], "exact decisions changed")
+            missing, orphans = candidate_inventory(predictions["decisions"], ranked["evaluations"])
+            require(not missing and not orphans, "candidate inventory differs from final unresolved decisions")
+            extra = freeze(directory, ranked, candidate_timing)
+    require(source_identity(candidates) == fingerprint, "runner sources changed during run")
     prediction_hash = write(directory / "predictions.json", predictions)
     timing_hash = write(directory / "timing.json", timing)
     # This completion marker is written last. Partial runs cannot be scored.
@@ -133,7 +147,7 @@ def run(dataset: str) -> str:
         run_id=key, schema=schema, dataset=dataset, rule_version=RULE_VERSION,
         postgres=version, python=platform.python_version(), machine=platform.machine(),
         source_sha256=fingerprint, inputs=hashes, input_sha256=digest(encode(hashes)),
-        predictions_sha256=prediction_hash, timing_sha256=timing_hash,
+        predictions_sha256=prediction_hash, timing_sha256=timing_hash, **extra,
     ))
     print(f"predictions={prediction_hash} samples={timing['samples']}")
     return key
@@ -142,4 +156,6 @@ def run(dataset: str) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", help="ID under data/generated")
-    run(parser.parse_args().dataset)
+    parser.add_argument("--candidates", action="store_true", help="freeze final advisory predictions too")
+    args = parser.parse_args()
+    run(args.dataset, candidates=args.candidates)

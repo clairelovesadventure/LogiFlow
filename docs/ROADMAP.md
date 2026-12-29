@@ -1,6 +1,6 @@
 # Vertical slices
 
-The T1 prerequisite and local slices 1–8 are implemented. Slice 9 implements Silver reconciliation and audited deterministic publication of verified ASN lines. AI-assisted publication and later slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+The T1 prerequisite and local slices 1–8 are implemented. Slice 9 implements Silver reconciliation and audited deterministic publication of verified ASN lines. Slice 10 implements bounded flat T1 CSV ingestion. AI-assisted publication and slices 11 onward remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
 
 ## P0 core platform
 
@@ -23,7 +23,7 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 | Slice | Demonstrable exit condition | Requirements |
 |---|---|---|
 | 2 | Implemented — Replays are harmless and conflicting revisions visible | FR-IDM-001 |
-| 3 | Implemented — Bounded T1 JSON arrays preserve independent successes. CSV remains in slice 10 | FR-ING-002, NFR-REL-001, NFR-PERF-001 |
+| 3 | Implemented — Bounded T1 JSON arrays preserve independent successes. See slice 10 for CSV | FR-ING-002, NFR-REL-001, NFR-PERF-001 |
 | 4 | Implemented — Synthetic STATUS events retain UTC event time, separate receipt time, trip provenance and unresolved order references | FR-ING-001, FR-VAL-001 |
 | 5 | Implemented — ASN lines and unresolved assertions persist atomically. Replays preserve exact despatched quantities | FR-IDM-001, NFR-REL-001 |
 | 6 | Implemented — Tiny and Demo reproduce T1, STATUS and ASN scenarios with isolated labels, exact fault counts and disjoint splits | FR-SYN-001, NFR-REP-001 |
@@ -31,7 +31,7 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 | 8 | Implemented — DiTA derives unique trip membership, structural completeness and paginated evidence | FR-DTF-001 |
 | 9 | Implemented — Read-only Silver order and trip quantity reconciliation | FR-REC-001 |
 | 9 | Implemented — Gold publication and audit for verified direct ASN despatch facts | FR-PUB-001, FR-LIN-001 |
-| 10 | CSV and JSON agree for equivalent records | FR-ING-002 |
+| 10 | Implemented — Synthetic flat T1 CSV and JSON agree for equivalent orders with zero or one detail. Gold verifies CSV derivation | FR-ING-002 |
 | 11 | Fault profiles reproduce and exact baseline reports errors on development data | FR-SYN-001, FR-EVAL-001 |
 | 12 | Ranked candidates and frozen baseline compared on held-out data | FR-MAT-002, FR-EVAL-001 |
 

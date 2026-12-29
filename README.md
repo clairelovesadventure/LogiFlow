@@ -137,7 +137,7 @@ Use either source filter or omit both for all current decisions. Replace the his
 
 ## Local STATUS API
 
-Apply Alembic head (0008_publication) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
+Apply Alembic head (0009_batch_format) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/status/inputs/many.json "$api/submissions/status"
@@ -152,7 +152,7 @@ Follow Location to the submission, then status_event_id to the event and trip_id
 
 ## Local ASN API
 
-After upgrading to `0008_publication`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
+After upgrading to `0009_batch_format`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/asn/inputs/many.json "$api/submissions/asn"
@@ -161,6 +161,29 @@ curl "$api/despatch-advices/1"
 ```
 
 Replace the first example ID using Location and the second using the submission’s nullable `asn_id`. The advice returns exact decimal strings, original order assertions and the creating submission and artifact IDs. Replaying a submission leaves quantities unchanged. Only T1 supports batches.
+
+## Synthetic flat T1 CSV
+
+Upgrade to Alembic head (`0009_batch_format`). From the repository root, send [the sample CSV](data/fixtures/csv/orders.csv) to the local API.
+
+```sh
+curl -i -H 'Content-Type: text/csv; charset=utf-8' --data-binary @data/fixtures/csv/orders.csv "$api/batches/t1/csv"
+```
+
+The `t1.csv.v1` adapter requires this exact sequence of eight case-sensitive header values.
+
+```csv
+source,message_id,order_number,supplier_code,plant_code,dispatch_date,line_number,part_number
+SYN-A,01,0007,003,001,2024-02-29,01,00-A
+```
+
+Use UTF-8 with an optional initial BOM. The charset may be omitted. Use commas, double quotes around quoted fields and doubled quotes for literal quotes. CRLF, LF and CR end records outside quotes. Quoted newlines are retained. The final line ending is optional. No space skipping, backslash escape, comments or type inference. Blank records, bare quotes in unquoted fields, malformed quotes and wrong column counts fail the file. A header alone is an empty batch.
+
+Each logical record creates one T1 input with zero or one detail. Two empty detail fields produce an empty lines array. Otherwise both values go into one line, including an empty value for the validator to reject. No multi-row grouping or mixed message types. Identifiers retain leading zeros. Existing T1 normalization and validation apply after derivation.
+
+The 10 MiB file limit includes the header and BOM. At most 1,000 data records are allowed. The general width ceiling is 100 columns and this contract requires exactly eight. Structure is checked before any child processing. Derived JSON over 256 KiB produces a located item rejection. Other invalid rows can coexist with successful orders. The sample yields three creations and two validation errors on a fresh database.
+
+Use the same batch detail and item routes below. Batch `artifact_id` retrieves the original file. Each accepted child's submission `artifact_id` retrieves derived JSON. Follow `batch_id`, `batch_position` and `batch_artifact_id` on the submission back to the original logical data record. [Batch lineage](docs/DATA_MODEL.md#t1-batch-lineage) explains Gold replay.
 
 ## Bounded T1 batch API
 
@@ -172,7 +195,7 @@ curl "$api/batches/1"
 curl "$api/batches/1/items?offset=0&limit=50"
 ```
 
-POST accepts a UTF-8 JSON array up to 10 MiB inclusive, 1,000 elements and 256 KiB per element. The entire envelope is checked before any child effects. A bad envelope or excess count records a file error. An oversized element records a validation error at its index and processing continues. Retrieve the exact array with GET /api/v1/artifacts/{artifact_id}.
+The JSON route accepts a UTF-8 JSON array up to 10 MiB inclusive, 1,000 elements and 256 KiB per element. The entire envelope is checked before any child effects. A bad envelope or excess count records a file error. An oversized element records a validation error at its index and processing continues. Retrieve the exact array with GET /api/v1/artifacts/{artifact_id}.
 
 Recorded expected outcomes return 201 with Location and the batch summary. Completed means every item was created or duplicated, including the empty case. Partial means successes and rejections. File errors, zero successes in a nonempty batch and known interruptions mean failed. GET items lists attempted positions in original order, default 50, maximum 200. Invalid pagination returns 422.
 

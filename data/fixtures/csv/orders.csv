@@ -1,0 +1,7 @@
+source,message_id,order_number,supplier_code,plant_code,dispatch_date,line_number,part_number
+SYN-A,01,0007,003,001,2024-02-29,01,00-A
+C,02,0008,003,001,2024-03-01,,""
+C,03,0009,003,001,2024-03-01,02,"A, ""quoted""
+part"
+C,04,0010,003,001,2024-03-01,,incomplete
+C,05,0011,003,001,2024-02-30,,

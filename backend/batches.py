@@ -8,6 +8,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from batch_input import MAX_BATCH_BYTES, scan_batch
+from csv_input import VERSION as CSV_VERSION, scan_csv
 from persistence import store_artifact, submit_t1
 from message_input import MAX_MESSAGE_BYTES
 
@@ -90,8 +91,8 @@ def _finish(conn: Connection, key: int, status: str, error: str | None = None) -
     """), {"status": status, "key": key, "issues": json.dumps(issues)})
 
 
-def _process(conn: Connection, key: int, raw: bytes) -> dict:
-    batch = scan_batch(raw)
+def _process(conn: Connection, key: int, raw: bytes, *, csv: bool) -> dict:
+    batch = scan_csv(raw) if csv else scan_batch(raw)
     with conn.begin():
         conn.execute(text("""
             UPDATE batch_imports SET item_count=:count, status='processing' WHERE id=:key
@@ -119,17 +120,19 @@ def _process(conn: Connection, key: int, raw: bytes) -> dict:
         return _summary(conn, key)
 
 
-def submit_batch(engine: Engine, raw: bytes) -> dict:
+def submit_batch(engine: Engine, raw: bytes, *, csv: bool = False) -> dict:
     if len(raw) > MAX_BATCH_BYTES:
         raise ValueError("batch_too_large")
     with batch_lock(engine) as conn:
         with conn.begin():
             artifact = store_artifact(conn, raw)
             key = conn.execute(text("""
-                INSERT INTO batch_imports (artifact_id) VALUES (:artifact) RETURNING id
-            """), {"artifact": artifact}).scalar_one()
+                INSERT INTO batch_imports (artifact_id, format, adapter_version)
+                VALUES (:artifact, :format, :version) RETURNING id
+            """), {"artifact": artifact, "format": "csv" if csv else "json",
+                  "version": CSV_VERSION if csv else "t1.json.v1"}).scalar_one()
         try:
-            return _process(conn, key, raw)
+            return _process(conn, key, raw, csv=csv)
         except Exception as error:
             try:
                 with conn.begin():

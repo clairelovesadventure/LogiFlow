@@ -5,6 +5,7 @@ from dataclasses import asdict
 from sqlalchemy import Connection, Engine, text
 
 from asn import process_asn
+from csv_input import VERSION as CSV_VERSION, scan_csv
 from matching_store import lock_matching
 from message_input import MAX_MESSAGE_BYTES
 from silver_queries import EXACT_VERSION, VERIFIED, page
@@ -39,10 +40,11 @@ _ORIGINS = VERIFIED + """
 # Validate the original bytes before JSONB can collapse duplicate keys. Stream
 # one document per creator, retaining only the IDs for the set-based queries.
 _INPUTS = _ORIGINS + """
-SELECT c.submission_id, c.ingestion_type, s.changes, a.raw, o.order_number
+SELECT c.submission_id, c.ingestion_type, s.changes, a.raw, o.order_number, i.batch_id, i.position
 FROM origins c JOIN submissions s ON s.id=c.submission_id
 JOIN source_artifacts a ON a.id=s.artifact_id
 LEFT JOIN transport_orders o ON o.id=c.order_id
+LEFT JOIN batch_items i ON i.submission_id=c.submission_id
 WHERE c.creator_count=1 AND c.completed_at IS NOT NULL AND c.issues='[]'::jsonb
   AND c.ingestion_type=c.message_type AND octet_length(a.raw) BETWEEN 1 AND :max_bytes
 """
@@ -62,14 +64,47 @@ def _valid_document(kind: str, raw: bytes, order_number: str | None, changes: li
     return changes == expected
 
 
+def _valid_parent(conn: Connection, batch_id: int, position: int, child: bytes, *, publishing: bool) -> bool:
+    # Only the single target T1 can have a batch parent. Keep the parent
+    # stable through both writes, or use the current read's shared snapshot.
+    query = """
+        SELECT b.format, b.adapter_version, b.item_count,
+               CASE WHEN b.format='csv' THEN a.raw END AS raw
+        FROM batch_imports b JOIN source_artifacts a ON a.id=b.artifact_id
+        WHERE b.id=:batch_id
+    """
+    if publishing:
+        query += " FOR SHARE OF b, a"
+    parent = conn.execute(text(query), {"batch_id": batch_id}).one_or_none()
+    if parent is None:
+        return False
+    if parent.format == "json":
+        return parent.adapter_version == "t1.json.v1"
+    if parent.format != "csv" or parent.adapter_version != CSV_VERSION or parent.raw is None:
+        return False
+    replay = scan_csv(parent.raw)
+    return (replay.error is None and replay.count == parent.item_count
+            and 0 <= position < len(replay.items) and replay.items[position] == child)
+
+
 def _verified_creators(conn: Connection, params: dict, *, publishing: bool) -> list[int]:
     # Publication uses READ COMMITTED after waiting for the matching lock.
     # Hold the validated inputs stable until both transition statements finish.
     query = _INPUTS + (" FOR SHARE OF s, a" if publishing else "")
     inputs = text(query).bindparams(max_bytes=MAX_MESSAGE_BYTES).execution_options(yield_per=16)
     with conn.execute(inputs, params) as rows:
-        return [r.submission_id for r in rows
-                if _valid_document(r.ingestion_type, r.raw, r.order_number, r.changes)]
+        verified = []
+        for row in rows:
+            if not _valid_document(row.ingestion_type, row.raw, row.order_number, row.changes):
+                continue
+            if row.batch_id is not None and (
+                row.ingestion_type != "T1" or not _valid_parent(
+                    conn, row.batch_id, row.position, row.raw, publishing=publishing
+                )
+            ):
+                continue
+            verified.append(row.submission_id)
+        return verified
 
 
 _ELIGIBLE = _ORIGINS + """

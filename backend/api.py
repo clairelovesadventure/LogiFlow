@@ -32,6 +32,9 @@ class Receipt(BaseModel):
 
 
 class SubmissionDetail(BaseModel):
+    batch_id: int | None
+    batch_position: int | None
+    batch_artifact_id: int | None
     id: int
     ingestion_type: Literal["T1", "STATUS", "ASN"] | None
     status: Literal["pending", "created", "duplicate", "conflict", "parse_error", "validation_error", "failed"]
@@ -344,6 +347,8 @@ class MatchingDecision(BaseModel):
 
 
 class BatchDetail(BaseModel):
+    format: Literal["json", "csv"]
+    adapter_version: str
     id: int
     artifact_id: int
     sha256: str
@@ -384,9 +389,11 @@ def found[T](value: T | None) -> T:
     return value
 
 
-async def raw_message(request: Request, limit: int = MAX_MESSAGE_BYTES) -> bytes:
+async def raw_message(
+    request: Request, limit: int = MAX_MESSAGE_BYTES, *, media_type: str = "application/json",
+) -> bytes:
     media = request.headers.getlist("content-type")
-    if len(media) != 1 or media[0].partition(";")[0].strip().lower() != "application/json":
+    if len(media) != 1 or media[0].partition(";")[0].strip().lower() != media_type:
         raise RequestError(415, "unsupported_media_type")
     if any(v.strip().lower() != "identity" for v in request.headers.getlist("content-encoding")):
         raise RequestError(415, "unsupported_content_encoding")
@@ -577,9 +584,21 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         }}}},
     )
     async def batch_submit(request: Request, response: Response) -> BatchDetail:
-        raw = await raw_message(request, MAX_BATCH_BYTES)
+        return await accept_batch(request, response, csv=False)
+
+    @app.post(
+        "/api/v1/batches/t1/csv", status_code=201,
+        responses=errors | {409: {"model": Error}, 413: {"model": Error}, 415: {"model": Error}},
+        openapi_extra={"requestBody": {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+    )
+    async def csv_submit(request: Request, response: Response) -> BatchDetail:
+        return await accept_batch(request, response, csv=True)
+
+    async def accept_batch(request: Request, response: Response, *, csv: bool) -> BatchDetail:
+        media_type = "text/csv" if csv else "application/json"
+        raw = await raw_message(request, MAX_BATCH_BYTES, media_type=media_type)
         try:
-            result = await run_in_threadpool(submit_batch, app.state.db, raw)
+            result = await run_in_threadpool(submit_batch, app.state.db, raw, csv=csv)
         except BatchBusy:
             raise RequestError(409, "batch_busy") from None
         response.headers["Location"] = f"/api/v1/batches/{result['id']}"

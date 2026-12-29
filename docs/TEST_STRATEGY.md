@@ -81,6 +81,12 @@ Proposed gates on designated fixtures are 100% correct clean unique references, 
 
 [Envelope tests](../backend/tests/test_batches.py) check exact UTF-8 slices and full structural validation. [PostgreSQL API tests](../backend/tests/test_batch_api.py) check artifact retrieval, counts, pagination, replay, competing sessions, streaming limits and failure recovery. Temporary constraints in isolated schemas force link and child failures. Check for both absence of orphan submissions and survival of earlier successes.
 
+### Synthetic CSV
+
+Use the [manual file and expectations](../data/fixtures/csv/) and independent T1 JSON fixture. [Parser tests](../backend/tests/test_csv.py) check BOM, all supported line endings, quoted delimiters, doubled quotes, embedded newlines, leading zeros, zero or one detail, malformed input, width, record counts and exact derived byte limits. Verify no serialization before complete structural acceptance.
+
+[PostgreSQL tests](../backend/tests/test_csv_postgres.py) exercise raw parent and child retrieval, an oversized item followed by a valid row, 10 MiB and one byte over, invalid business rows, conflicts, replay and equivalent submissions in both format orders. Pause each route while holding the batch lock and require 409 from the other. Upgrade existing JSON history, verify CSV link protection and refuse downgrade. Publish a CSV-created order after a multiline record, then alter the parent so only the pre-normalization bytes differ. Both current retrieval and the next publication must exclude it. Run the complete locked PostgreSQL 16 suite with JSON and Gold regressions.
+
 ## Digital Transport File
 
 Run `cd backend && uv run --locked --env-file ../.env pytest -q` with the isolated PostgreSQL 16 service. [Domain cases](../backend/tests/test_dita.py) vary events, orders, coverage and blocking findings independently. [REST and database cases](../backend/tests/test_dita_postgres.py) use hand-authored submissions and inspect both trips in a dispute. They cover late arrivals, repeated references, replay, withdrawn matches, missing and inconsistent evidence, partial and split advices, unrelated records, creator lineage and independent page bounds. Count SELECTs for a populated response and verify totals and completeness beyond the last page.

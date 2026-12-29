@@ -19,6 +19,7 @@ from batches import BatchBusy, get_batch, get_items, submit_batch
 from database import database_engine
 from dita_store import get_file
 from persistence import Submission, submit_asn, submit_status, submit_t1
+from publication import current_facts, publication_history, publish_order
 from queries import get_advice, get_artifact, get_decisions, get_event, get_order, get_submission, get_trip
 from reconciliation import reconcile
 from status import OrderReference
@@ -54,6 +55,67 @@ class FilePage[T](BaseModel):
     limit: int
     offset: int
     items: list[T]
+
+
+class PublicationOutcome(BaseModel):
+    published: int
+    unchanged: int
+    superseded: int
+    excluded: int
+
+
+class PublishedFact(BaseModel):
+    id: int
+    asn_id: int
+    asn_line_number: str
+    asn_position: int
+    order_id: int
+    order_line_number: str
+    part_number: str
+    quantity: str
+    unit: Literal["PCE", "KG"]
+    decision_id: int
+    rule_version: str
+    policy_version: str
+    source_submission_id: int
+    source_artifact_id: int
+    target_submission_id: int
+    target_artifact_id: int
+    published_at: datetime
+    superseded_at: datetime | None
+    actor: Literal["system"]
+
+
+class PublishedTotal(BaseModel):
+    order_line_number: str
+    part_number: str
+    unit: Literal["PCE", "KG"]
+    reported_despatched: str
+
+
+class PublishedOrder(BaseModel):
+    order_id: int
+    facts: FilePage[PublishedFact]
+    totals: FilePage[PublishedTotal]
+    planned: None = None
+    promised: None = None
+    received: None = None
+
+
+class PublicationEvent(BaseModel):
+    id: int
+    publication_id: int
+    event_type: Literal["published", "superseded"]
+    occurred_at: datetime
+    actor: Literal["system"]
+    reason: str
+
+
+class PublicationHistory(BaseModel):
+    asn_id: int
+    asn_line_number: str
+    versions: FilePage[PublishedFact]
+    events: FilePage[PublicationEvent]
 
 
 class QuantityKey(BaseModel):
@@ -412,6 +474,33 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         offset: int = Query(0, ge=0, le=2**63 - 1),
     ) -> TripDetail:
         return TripDetail.model_validate(found(get_trip(app.state.db, resource_id(id), limit, offset)))
+
+    @app.post("/api/v1/transport-orders/{id}/publication", responses=reads)
+    def publish(id: str) -> PublicationOutcome:
+        return PublicationOutcome.model_validate(found(publish_order(app.state.db, resource_id(id))))
+
+    @app.get("/api/v1/transport-orders/{id}/published-facts", responses=reads)
+    def published(
+        id: str, facts_limit: int = Query(50, ge=1, le=200),
+        facts_offset: int = Query(0, ge=0, lt=2**63),
+        totals_limit: int = Query(50, ge=1, le=200),
+        totals_offset: int = Query(0, ge=0, lt=2**63),
+    ) -> PublishedOrder:
+        row = current_facts(app.state.db, resource_id(id), facts_limit=facts_limit,
+                            facts_offset=facts_offset, totals_limit=totals_limit, totals_offset=totals_offset)
+        return PublishedOrder.model_validate(found(row))
+
+    @app.get("/api/v1/published-facts/{id}/history", responses=reads)
+    def history(
+        id: str, versions_limit: int = Query(50, ge=1, le=200),
+        versions_offset: int = Query(0, ge=0, lt=2**63),
+        events_limit: int = Query(50, ge=1, le=200),
+        events_offset: int = Query(0, ge=0, lt=2**63),
+    ) -> PublicationHistory:
+        row = publication_history(app.state.db, resource_id(id), versions_limit=versions_limit,
+                                  versions_offset=versions_offset, events_limit=events_limit,
+                                  events_offset=events_offset)
+        return PublicationHistory.model_validate(found(row))
 
     @app.get("/api/v1/transport-orders/{id}/reconciliation", responses=reads)
     def order_reconciliation(id: str, pages: ReconciliationPages = Query()) -> Reconciliation:

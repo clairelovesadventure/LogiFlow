@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching, the derived Digital Transport File and Silver quantity reconciliation are available. Gold publication and the frontend remain planned.
+**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching, the derived Digital Transport File and Silver quantity reconciliation are available. Explicit Gold publication supports verified ASN despatch lines with audit history. AI-assisted publication and the frontend remain planned.
 
 ## Generate a synthetic dataset
 
@@ -75,6 +75,22 @@ GET returns 200 with submission evidence, canonical order JSON or unchanged appl
 
 Errors carry a JSON code. Unknown or invalid IDs return 404 (not_found). POST rejects oversized bodies with 413 (message_too_large) and unsupported headers with 415 (unsupported_media_type or unsupported_content_encoding) before storage. A database error returns 503 (database_unavailable). Evidence may already have committed. Resubmission records another attempt and retains the existing identity checks.
 
+## Gold despatch publication
+
+Apply Alembic head and run the [matching backfill](#exact-matching) before serving reads. Migration `0008_publication` starts with empty Gold history. It adds a unique decision index, so schedule the upgrade with time for the index build. Use the local API and replace the example order ID and publication ID independently.
+
+```sh
+curl -X POST "$api/transport-orders/1/publication"
+curl "$api/transport-orders/1/published-facts?facts_limit=20&totals_offset=0"
+curl "$api/published-facts/1/history?versions_limit=10&events_limit=20"
+```
+
+POST takes no input body. The system evaluates all relevant lines and returns counts for `published`, `unchanged`, `superseded` and `excluded`. A replacement counts once in each transition. Repeating an unchanged run adds no facts or events. Client input cannot set the actor. Ingestion and reads never publish.
+
+The order GET returns current stored facts and published-only totals. Use a fact's `id` to retrieve its ASN line history, including retired versions. Each collection accepts its own `_limit` (1–200, default 50) and `_offset` (nonnegative signed bigint, default 0). Each page reports its full total. Facts, versions and events sort by increasing ID. Totals sort by order line, part and unit. Unknown IDs return 404, invalid bounds 422 and database failures a sanitized 503.
+
+A stale fact disappears immediately from current reads. Run POST again to record supersession and publish any eligible replacement. Empty totals mean unknown despatch when the total group count is zero. Exact decimal strings retain each original unit. These synthetic facts make no trip, receipt or fulfilment claim. See [ADR-016](docs/adr/016-despatch-publication.md) for policy and operational limits.
+
 ## Silver quantity reconciliation
 
 After [matching setup](#exact-matching), use canonical order or trip IDs.
@@ -121,7 +137,7 @@ Use either source filter or omit both for all current decisions. Replace the his
 
 ## Local STATUS API
 
-Apply Alembic head (0007_exact_targets) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
+Apply Alembic head (0008_publication) before starting the API. Use the same server, request limits, receipt and error conventions as T1. From the repository root, use the api variable above and replace each example ID with the corresponding response value.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/status/inputs/many.json "$api/submissions/status"
@@ -136,7 +152,7 @@ Follow Location to the submission, then status_event_id to the event and trip_id
 
 ## Local ASN API
 
-After upgrading to `0007_exact_targets`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
+After upgrading to `0008_publication`, submit one [synthetic despatch advice](docs/DATA_MODEL.md#implemented-synthetic-asn-contract) using the T1 content headers, 256 KiB limit and receipt conventions.
 
 ```sh
 curl -i -H 'Content-Type: application/json' --data-binary @data/fixtures/asn/inputs/many.json "$api/submissions/asn"

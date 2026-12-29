@@ -129,6 +129,16 @@ Group by order ID, order line number, material part number and unit. PostgreSQL 
 
 Order diagnostics use scoped assertions or observed order IDs. Trip diagnostics follow DiTA scope. An assertion with no connection to the requested resource cannot be attributed by similarity. Findings identify current exclusions. Submission diagnostics and historical decisions remain available separately.
 
+## Published despatch facts
+
+[Revision 0008](../backend/migrations/versions/0008_publication.py) adds two Gold tables. Each `published_despatch_facts.id` identifies one version. A composite foreign key binds the decision ID, ASN line key, target order line key and matching rule version. Both canonical line keys are also foreign keys. A partial unique index permits one row with null `superseded_at` per ASN line. Versions retain the part, NUMERIC quantity, original unit, policy version, creator submission and artifact IDs on both sides, system actor and publication timestamp. The zero-based ASN position refers to the creating message. T1 stores line identity without a source offset. Follow the creating submission for normalization changes and any batch item link.
+
+Each `publication_audit` entry references one version and records event type, reason, system actor and transition time. Each version has one published event and at most one superseded event. Unchanged and excluded evaluations do not produce transition events. History includes open but currently ineligible versions. Downgrade refuses populated history.
+
+Eligibility uses [publication.v1](adr/016-despatch-publication.md). The exclusion count covers lines whose scoped assertion or current observation points to the order and fails eligibility. An unscoped assertion with no such connection cannot be attributed to an order. Each qualifying line counts once, independent of replays. Counts describe the run and supersession can overlap replacement or exclusion.
+
+Current totals group eligible stored versions by order line, part and original unit. Sum NUMERIC before pagination and serialize decimal strings. The per-line bound never caps a sum. There is no zero fallback for an absent group. Planned, promised and received quantities are null. No conversion, trip assignment, physical delivery or complete fulfilment follows from publication.
+
 ## Operational records
 
 The first schema enforces uniqueness of canonical orders by (issuer, order number) and logical messages by (source, type, message ID). Keep submission attempts, invalid parsed inputs and conflicting revisions separately so they do not consume canonical identity.

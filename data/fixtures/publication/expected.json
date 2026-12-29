@@ -1,0 +1,8 @@
+{
+  "first": {"published": 1, "unchanged": 0, "superseded": 0, "excluded": 0},
+  "repeat": {"published": 0, "unchanged": 1, "superseded": 0, "excluded": 0},
+  "replace": {"published": 1, "unchanged": 0, "superseded": 1, "excluded": 0},
+  "excluded": {"published": 0, "unchanged": 0, "superseded": 0, "excluded": 1},
+  "totals": {"PCE": "8", "KG": "0.300001"},
+  "events": ["published", "superseded", "published"]
+}

@@ -1,6 +1,6 @@
 # Architecture and decision index
 
-The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented alongside the derived trip view and Silver quantity reconciliation. Gold publication remains planned. Later slices remain proposed. Nothing is deployed.
+The accepted design uses a modular monolith in the existing monorepo. Local T1, STATUS and ASN ingestion and exact matching are implemented alongside the derived trip view and Silver quantity reconciliation. Gold publication covers deterministic ASN despatch facts only. AI-assisted publication remains planned. Later slices remain proposed. Nothing is deployed.
 
 ## Local T1 REST boundary
 
@@ -17,6 +17,14 @@ Check both identities before creating a trip. A new trip, event, required refere
 ## Single ASN submissions
 
 Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation runs only on retrieval.
+
+## Gold publication and audit
+
+[Publication](../backend/publication.py) extends the shared VERIFIED projection with an order scope and creator checks. Both creation and current reads require the same eligibility projection. A scoped lookup can identify an exclusion. Only verified evidence can establish a fact. The policy requires a unique completed creator per side with the expected ingestion type and no issues. It checks the relevant original JSON message identities and lines. A bounded database decoder returns null for malformed artifact data. This check relies on the ingestion contract and performs no candidate search.
+
+The POST service acquires the same transaction advisory lock as matching before reading the order. Under READ COMMITTED, a waiting publication sees the preceding writer's commit. Set-based retirement precedes insertion so a newly eligible line can change targets without two open versions. The lock protects both eligibility evaluations from cooperating matching writers. Database-triggered events share the transaction. A failure rolls back every transition.
+
+Current facts and exact totals share a single SELECT snapshot. History uses a separate single-statement projection by canonical ASN line. Separate requests can observe different commits. See [ADR-016](adr/016-despatch-publication.md) for trigger trade-offs, contextual permissions and privileged administrator limits.
 
 ## Silver reconciliation under ADR-001
 
@@ -96,3 +104,4 @@ Local single-user use only. Require authenticated actors and authorized operatio
 - [ADR-013 — Synthetic data and ground truth](adr/013-synthetic-data-and-ground-truth.md) · Accepted (architectural principle)
 - [ADR-014 — Evidence-based transport matching](adr/014-evidence-based-transport-matching.md) · Accepted (architectural principle)
 - [ADR-015 — Bounded T1 batch ingestion](adr/015-bounded-t1-batches.md) · Accepted (architectural principle)
+- [ADR-016 — Deterministic despatch publication](adr/016-despatch-publication.md) · Accepted

@@ -1,6 +1,6 @@
 # Test and evaluation strategy
 
-Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Evaluation remains planned.
+Proposed checks for [requirements](REQUIREMENTS.md). T1, STATUS and ASN domain, PostgreSQL persistence and [REST integration tests](../backend/tests/test_api.py) are implemented. Independent exact.v1 development evaluation is implemented. Ranked comparison remains planned.
 
 Run the [complete locked suite](../README.md#local-development) with TEST_DB_PASSWORD and the isolated PostgreSQL 16 service. TestClient exercises receipt locations, stored issues and changes, byte fidelity, replay, conflicts, provenance and invalid IDs. HTTPX streams chunks with a misleading length to check early rejection. Tests also omit Content-Length, count stored rows after rejection and simulate a checkout failure to verify sanitized responses.
 
@@ -48,6 +48,54 @@ Before the first backend slice, prepare hand-authored inputs and expected outcom
 | P1 review | Invalid output, rejected proposal or changed target after approval | No publication from any of these proposals |
 
 Test every ingestion boundary, source retrieval, reprocessing lineage and a denied attempt to read labels from the processing context. Use PostgreSQL for transaction tests. Run domain tests without infrastructure. Add Vitest for P1 review actions.
+
+## Development baseline
+
+Use the [development commands](../README.md#evaluate-exactv1-on-development-inputs) for the frozen exact.v1 baseline. The [runner](../backend/evaluation/runner.py) accepts a generated dataset ID only. The stager checks one-based arrival order, routes, instance paths and exact message inventory. It rejects symlinked messages. It copies only arrival.json and the listed raw messages, makes files and directories read-only and processes that copy. Neither the runner nor its input loader imports the generator or scorer. Malformed message bytes reach the declared submission service unchanged.
+
+This is operational separation. A process with the same account could change permissions or access other workspace paths. Use a separate account or filesystem sandbox with only the staged input, required runtime code, test credentials and a fresh output directory for enforced isolation. The runner has no access to split metadata through its input contract. Select development deliveries explicitly. The scorer checks the development split before opening labels. No held-out scoring or tuning was performed.
+
+Each run verifies logiflow_test and PostgreSQL major version 16 before creating a unique schema and applying existing migrations. All processing transactions use that schema. Schemas remain available for inspection. There is no database reset. An infrastructure exception aborts the run without a completion marker. Failed attempts can leave partial files and schemas. Start a new run instead of reusing them.
+
+The runner submits sequentially and exports every instance outcome and issue in arrival order. Only final current decisions at the end of the stream enter predictions. A late match replaces its initial pending observation. Predictions sort by relationship kind and stable source key. STATUS uses carrier, event ID and zero-based reference position. ASN uses supplier issuer, advice number and line number. Targets use order issuer and number plus the order line for ASN. No database IDs, run identifiers or timing fields enter prediction comparisons.
+
+Freeze the raw input SHA-256 inventory, its canonical JSON digest, prediction digest, timing digest, rule version, runtime versions and source fingerprint. The fingerprint covers the runner, staging helper, processing modules, migrations and lockfile, including uncommitted content. The [scorer](../backend/evaluation/scorer.py) verifies the completed run and staged hashes, independently checks original inputs, labels and canonical config against the private manifest, and validates instance, replay, fault and decision inventories. It records a separate scorer fingerprint. SHA-256 checks detect inconsistencies given a trusted manifest and freeze record. They provide no authentication against an operator rewriting all artifacts.
+
+### Scoring units
+
+- Clean truth counts every directed edge in the independent pre-fault graph, including hidden targets and invalidated messages. True negatives contribute no positive edge. Each STATUS reference counts separately.
+- Observable truth retains only explicit and pending_then_explicit positives at the same final cutoff. Both views score all distinct predicted links. An automatic link on a source outside observable positives is counted separately as unsupported, even when it happens to match a hidden clean target. Wrong targets incur both FP and FN against an existing positive. Duplicate predictions are reported separately and do not inflate link counts.
+- Coverage counts distinct eligible STATUS events and ASNs with at least one link. Eligibility comes from labels, independent of actual submission success. Include ambiguous, contradictory, unknown-scope and genuine negative messages. Exclude T1 targets, invalid records and replay occurrences. Reference coverage uses eligible source slots. Partial messages have some but not all eligible slots linked. Abstentions are eligible slots without a link. The report separates labeled observations from production outcomes and reasons.
+- Report pooled counts, per-type scores, fault and observation slices. Faults apply to the affected message, so both references on a delayed STATUS are included in its slice. JSON null means N/A for a zero denominator. Detailed submission statuses, invalid and replay counts are distinct from link metrics. See [manual checks](../backend/tests/test_evaluation.py).
+
+### Measured development results
+
+Each Tiny repetition used the same 30 instances, including two replays. Demo used 300 including 20 replays. Rates below use the formulas in Metrics. The two Tiny repetitions are reported once for accuracy.
+
+| Profile and truth | TP | FP | FN | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| Tiny clean | 9 | 0 | 11 | 100% | 45% | 62.07% |
+| Tiny observable | 9 | 0 | 0 | 100% | 100% | 100% |
+| Demo clean | 90 | 0 | 110 | 100% | 45% | 62.07% |
+| Demo observable | 90 | 0 | 0 | 100% | 100% | 100% |
+| Demo STATUS clean | 60 | 0 | 20 | 100% | 75% | 85.71% |
+| Demo ASN clean | 30 | 0 | 90 | 100% | 25% | 40% |
+
+Tiny covered 6/16 eligible messages and 9/19 references. Demo covered 60/160 messages (37.5%) and 90/190 references (47.37%). Demo STATUS covered 30/30 events, and ASN covered 30/130 advices. Each type recovered all its observable positives. Neither profile produced unsupported automatic links, incorrect targets, duplicate links, final pending decisions or partial STATUS events.
+
+Demo had 240 creations, 20 duplicates, 30 validation errors and 10 parse errors. Tiny had 24, 2, 3 and 1 respectively. No submission status differed from the labeled expectation. Demo excluded 40 invalid messages and 20 replay occurrences from coverage. Invalid timestamps removed 20 clean event links. Missing fields, invalid quantities and malformed JSON each removed 10 clean ASN links. The 100 eligible abstentions comprised 40 ambiguous hidden targets, 10 unknown issuers, 10 contradictions and 40 genuine negatives. The first three categories account for the remaining 60 clean misses. The 10 delayed STATUS events ultimately yielded all 20 expected links. These controlled fault frequencies explain why full observable recall coexists with limited clean recall.
+
+### Timing and reproduction
+
+Single sequential worker on an Apple M4 Pro with 24 GiB host RAM, Python 3.12.12 and local Docker PostgreSQL 16.16. No explicit warm-up. Measure each single-message service call with perf_counter_ns, including acceptance, validation, matching and commits. Nearest-rank p50 and p95 use all outcomes. Throughput divides arrivals by elapsed submission-loop time. Staging, migrations, final export, HTTP and scoring are excluded. Same-machine repetition, caching and database activity can affect timings. There is no production capacity or real Volkswagen accuracy claim.
+
+| Run | Samples | Seconds | Messages/s | p50 ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Tiny A | 30 | 0.262854 | 114.13 | 8.697 | 14.009 |
+| Tiny B | 30 | 0.261582 | 114.69 | 8.629 | 13.649 |
+| Demo | 300 | 3.267559 | 91.81 | 11.288 | 16.214 |
+
+Both Tiny prediction files compared byte-for-byte equal with SHA-256 `881b133690a556cf195a48f43d6375f11a4b64b6188cd399b230577f18cbaf33`. Demo prediction SHA-256 was `f2db8de45b7d930a4e76e9fc710e1ab8e0bffedf00382a0847e820067dd6dcb7`. All three shared source fingerprint `5b8abcf527229d6fd1b52791866898d94f2f00efb0eb96fc400c7683c5153494`. Run-specific schema names, inventories and samples remain in ignored output directories.
 
 ## Comparison protocol
 

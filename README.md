@@ -19,6 +19,29 @@ uv run --locked pytest -q tests/test_synthetic.py
 
 All distributions are synthetic experimental choices. They do not represent measured VW distributions. See the [scenario and fault contract](docs/SYNTHETIC_DATA_SPEC.md) before using held-out data.
 
+## Evaluate exact.v1 on development inputs
+
+Generate the two development datasets above and start the isolated PostgreSQL 16 test service as described below. From `backend/`, run the processor twice for Tiny and once for Demo. Each invocation prints a fresh run ID and retained schema name.
+
+```sh
+uv run --locked --env-file ../.env python -m evaluation.runner run01
+uv run --locked --env-file ../.env python -m evaluation.runner run01
+uv run --locked --env-file ../.env python -m evaluation.runner run02
+```
+
+Set `tiny_a`, `tiny_b` and `demo` to those run IDs in order. Compare deterministic predictions and invoke the independent scorer only after freezing the runs.
+
+```sh
+cmp "../benchmarks/results/$tiny_a/predictions.json" "../benchmarks/results/$tiny_b/predictions.json"
+uv run --locked python -m evaluation.scorer "$tiny_a"
+uv run --locked python -m evaluation.scorer "$tiny_b"
+uv run --locked python -m evaluation.scorer "$demo"
+```
+
+Each ignored `benchmarks/results/<run-id>/` contains an input-only read-only copy, deterministic `predictions.json`, separate `timing.json`, a `frozen.json` completion record and, after scoring, `report.json`. The scorer checks the frozen files and original development delivery against private checksums. Existing reports cannot be overwritten. Test schemas and files accumulate by design.
+
+The two Tiny runs produced byte-identical predictions. Demo recovered 90 of 200 clean links and all 90 observable positives with zero false positives. See the [evaluation protocol and measured results](docs/TEST_STRATEGY.md#development-baseline) for denominators and limitations. These are synthetic development measurements. Candidate comparison remains planned.
+
 ## Local development
 
 Use Python 3.12, uv and Docker Compose. From the repository root, copy .env.example to .env if absent and set distinct local passwords. Keep .env private. Compose reads it automatically. Pass it to uv for Python commands.

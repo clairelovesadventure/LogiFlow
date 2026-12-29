@@ -233,3 +233,22 @@ A competing batch returns 409 before acceptance. Oversized requests return 413 a
 - [Vertical slices](docs/ROADMAP.md) and [engineering guidelines](AGENTS.md)
 
 Only synthetic business data is in scope. No manufacturer affiliation, production readiness or standards compliance is claimed.
+
+## Advisory candidate evaluations
+
+Use an unresolved matching decision ID. POST takes no body and evaluates the current canonical observations under `rank.v1`. Repeating it on unchanged inputs returns the same evaluation with HTTP 200.
+
+```sh
+api=http://127.0.0.1:8000/api/v1
+path="$api/matching-decisions/1/candidate-evaluations"
+curl -X POST "$path"
+curl "$path/current"
+curl "$path?limit=50&offset=0"
+curl "$api/candidate-evaluations/1"
+```
+
+Use the returned evaluation ID for the last request. GET never refreshes. Branch on `state` before using results. A current evaluation may be ambiguous, blocked, empty or overflowing. An unavailable response has HTTP 200, a reason and a null evaluation. After a stale result, explicitly POST again. History lists historical summaries newest first across versions of the same assertion. Limit ranges from 1 to 200 and offset from 0 to 9223372036854775807. Detail always represents historical evidence.
+
+Keep decimal ID strings intact in clients. Equal scores share a semantic rank. Display order breaks no ties. Scores are advisory and cannot establish links or authorize publication. See [ADR-017](docs/adr/017-candidate-ranking.md).
+
+Unknown or malformed IDs return 404. Refresh returns 409 for a superseded decision, established link or unavailable required inputs. Invalid pagination returns 422 and database failures return 503.

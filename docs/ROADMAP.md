@@ -1,6 +1,6 @@
 # Vertical slices
 
-The T1 prerequisite and local slices 1–8 are implemented. Slice 9 implements Silver reconciliation and audited deterministic publication of verified ASN lines. Slice 10 implements bounded flat T1 CSV ingestion. Slice 11 implements the deterministic development baseline. AI-assisted publication and slices 12 onward remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
+The T1 prerequisite and local slices 1–8 are implemented. Slice 9 implements Silver reconciliation and audited deterministic publication of verified ASN lines. Slice 10 implements bounded flat T1 CSV ingestion. Slice 11 implements the deterministic development baseline. Slice 12 implements advisory rank.v1, immutable Silver evaluation history and the [candidate REST API](../README.md#advisory-candidate-evaluations). Ranked comparison, held-out scoring, AI-assisted publication and later slices remain planned. Obtain approval for implementation and dependencies. Every slice includes automated domain and integration checks appropriate to its [requirements](REQUIREMENTS.md), documentation and a review checkpoint. See [test strategy](TEST_STRATEGY.md).
 
 ## P0 core platform
 

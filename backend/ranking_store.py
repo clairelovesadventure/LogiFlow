@@ -144,45 +144,88 @@ def _read(conn: Connection, evaluation_id: int) -> dict | None:
     return dict(header, candidates=[dict(row) for row in rows])
 
 
-def _latest(conn: Connection, decision_id: int, fingerprint: str) -> int | None:
+class UnknownDecision(ValueError):
+    """The supplied decision identity does not exist."""
+
+
+class Unavailable(ValueError):
+    """Known assertion without a usable evaluation."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _require_decision(conn: Connection, decision_id: int) -> None:
+    if not conn.scalar(text("SELECT 1 FROM matching_decisions WHERE id=:id"), {"id": decision_id}):
+        raise UnknownDecision()
+
+
+def _required_inputs(conn: Connection, decision_id: int) -> _Inputs:
+    inputs = _inputs(conn, decision_id)
+    if inputs is not None:
+        return inputs
+    _require_decision(conn, decision_id)
+    outcome = conn.scalar(text("SELECT outcome FROM current_matching_decisions WHERE id=:id"),
+                          {"id": decision_id})
+    if outcome is None:
+        raise Unavailable("decision_not_current")
+    if outcome == "matched":
+        raise Unavailable("decision_already_matched")
+    raise Unavailable("evaluation_inputs_unavailable")
+
+
+def _latest(conn: Connection, decision_id: int, fingerprint: str) -> int:
     row = conn.execute(text("""
         SELECT id, fingerprint FROM candidate_evaluations
         WHERE decision_id=:id AND policy_version=:policy ORDER BY id DESC LIMIT 1
     """), {"id": decision_id, "policy": POLICY_VERSION}).first()
-    return row.id if row and row.fingerprint == fingerprint else None
+    if not row:
+        raise Unavailable("not_evaluated")
+    if row.fingerprint != fingerprint:
+        raise Unavailable("stale_evaluation")
+    return row.id
 
 
 def refresh(engine: Engine, decision_id: int) -> dict:
     """Serialize with canonical matching and commit the entire evaluation together."""
     with engine.begin() as conn:
         lock_matching(conn)
-        inputs = _inputs(conn, decision_id)
-        if inputs is None:
-            raise ValueError("Current unresolved exact decision and unique creators required")
+        inputs = _required_inputs(conn, decision_id)
         fingerprint = inputs.fingerprint()
-        evaluation_id = _latest(conn, decision_id, fingerprint) or _insert(conn, inputs, fingerprint)
+        try:
+            evaluation_id = _latest(conn, decision_id, fingerprint)
+        except Unavailable:
+            evaluation_id = _insert(conn, inputs, fingerprint)
+        return _read(conn, evaluation_id)
+
+
+def lookup_current(engine: Engine, decision_id: int) -> dict:
+    """Classify and load a current evaluation in one snapshot."""
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        inputs = _required_inputs(conn, decision_id)
+        evaluation_id = _latest(conn, decision_id, inputs.fingerprint())
         return _read(conn, evaluation_id)
 
 
 def current(engine: Engine, decision_id: int) -> dict | None:
-    """Suppress recommendations unless the complete bounded inputs still agree."""
-    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
-        inputs = _inputs(conn, decision_id)
-        if inputs and (evaluation_id := _latest(conn, decision_id, inputs.fingerprint())):
-            return _read(conn, evaluation_id)
+    try:
+        return lookup_current(engine, decision_id)
+    except (Unavailable, UnknownDecision):
         return None
 
 
 def historical(engine: Engine, evaluation_id: int) -> dict | None:
-    with engine.connect() as conn:
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
         return _read(conn, evaluation_id)
 
 
 def history(engine: Engine, decision_id: int, limit: int = 50, offset: int = 0) -> list[dict]:
     """Evaluation headers across exact decision versions for the same assertion."""
-    if not 1 <= limit <= 200 or offset < 0:
+    if not 1 <= limit <= 200 or not 0 <= offset < 2**63:
         raise ValueError("Invalid history page")
-    with engine.connect() as conn:
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        _require_decision(conn, decision_id)
         rows = conn.execute(text("""
             SELECT e.* FROM candidate_evaluations e JOIN matching_decisions d ON d.id=:id
             WHERE (e.asn_id=d.asn_id AND e.asn_line_number=d.asn_line_number)

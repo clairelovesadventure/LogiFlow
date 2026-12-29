@@ -18,6 +18,12 @@ Check both identities before creating a trip. A new trip, event, required refere
 
 Transaction A records `ingestion_type=ASN` alongside the pending submission and original bytes before parsing. One invalid line rejects the entire advice. Under the source lock, the [ASN writer](../backend/asn_store.py) checks message and advice identities. Transaction B commits the header, all lines with assertions, logical mapping and outcome together. A line write failure rolls back the entire unit. A separate best-effort update marks the attempt failed while preserving the original artifact. A crash can leave a pending attempt. Reads follow the creating submission. Matching runs in the same business transaction. Reconciliation runs only on retrieval.
 
+## Advisory candidate REST boundary
+
+The [HTTP models](../backend/ranking_api.py) project typed snapshots from [ranking_store](../backend/ranking_store.py). Only explicit POST refreshes. The shared matching lock serializes refresh with cooperating writers. READ COMMITTED lets a waiting refresh observe the preceding commit. Resource checks, input verification and loading the response happen within that locked transaction. No route reloads observations after the transaction ends.
+
+Each GET uses one REPEATABLE READ transaction. Current lookup verifies the decision and bounded input fingerprint. It distinguishes missing resources from known assertions with stale, absent or unavailable evaluations. Historical queries return stored evidence independently of current eligibility. No candidate becomes an exact link or feeds trip membership, reconciliation or Gold.
+
 ## Gold publication and audit
 
 [Publication](../backend/publication.py) extends the shared VERIFIED projection with an order scope and creator checks. Both creation and current reads require the same eligibility projection. A scoped lookup can identify an exclusion. Only verified evidence can establish a fact. The policy requires a unique completed creator per side with the expected ingestion type and no issues. Before JSONB conversion, stream the relevant creator artifacts through the strict T1 and ASN ingestion processors. Require the recomputed T1 order number and complete change sequence to agree with storage. SQL then checks message identities and relevant line values for those verified creators.
@@ -80,7 +86,7 @@ Use one PostgreSQL database with synchronous SQLAlchemy and Alembic migrations. 
 |---|---|
 | Batch | Received → processing → completed, partial or failed. Interrupted runs require recovery |
 | Validation | Pending → valid or invalid, with separate warnings |
-| Matching | Exact matching yields matched, conflict, unmatched or pending. A late order can change pending to matched or conflict. Ambiguity is reserved for future ranking |
+| Matching | Exact matching yields matched, conflict, unmatched or pending. A late order can change pending to matched or conflict. Advisory ranking reports ambiguity separately |
 | Reconciliation | Pending → consistent, discrepancy or insufficient evidence |
 | Review | Pending → approved or rejected. Changed evidence supersedes prior review |
 | Publication | Unpublished → published → superseded |
@@ -109,3 +115,4 @@ Local single-user use only. Require authenticated actors and authorized operatio
 - [ADR-014 — Evidence-based transport matching](adr/014-evidence-based-transport-matching.md) · Accepted (architectural principle)
 - [ADR-015 — Bounded T1 batch ingestion](adr/015-bounded-t1-batches.md) · Accepted (architectural principle)
 - [ADR-016 — Deterministic despatch publication](adr/016-despatch-publication.md) · Accepted
+- [ADR-017 — Advisory candidate ranking](adr/017-candidate-ranking.md) · Accepted

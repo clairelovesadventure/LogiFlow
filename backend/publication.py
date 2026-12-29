@@ -1,9 +1,14 @@
 """Explicit order publication and current versus historical Gold projections."""
 
-from sqlalchemy import Engine, text
+from dataclasses import asdict
 
+from sqlalchemy import Connection, Engine, text
+
+from asn import process_asn
 from matching_store import lock_matching
+from message_input import MAX_MESSAGE_BYTES
 from silver_queries import EXACT_VERSION, VERIFIED, page
+from t1 import process_t1
 
 POLICY_VERSION = "publication.v1"
 
@@ -18,21 +23,60 @@ _SAME = " AND ".join(f"p.{name}=e.{name}" for name in _FIELDS)
 
 # Scope diagnostics by assertion or observation. Only VERIFIED can authorize a
 # relationship. Count creators before filtering to reject ambiguous provenance.
-_ELIGIBLE = VERIFIED + """
+_ORIGINS = VERIFIED + """
 , candidates AS (
     SELECT * FROM checked WHERE asn_id IS NOT NULL AND (order_id=:key OR observed_order_id=:key)
 ), origins AS (
-    SELECT c.*, s.ingestion_type, s.issues, s.completed_at, s.changes,
+    SELECT c.*, s.ingestion_type, s.issues, s.completed_at,
            m.source, m.message_id, m.message_type,
            count(*) OVER (PARTITION BY c.asn_id, c.order_id) AS creator_count
     FROM creators c JOIN submissions s ON s.id=c.submission_id
     JOIN logical_messages m ON m.id=s.logical_message_id
     WHERE c.order_id=:key OR c.asn_id IN (SELECT asn_id FROM candidates)
-), documents AS MATERIALIZED (
+)
+"""
+
+# Validate the original bytes before JSONB can collapse duplicate keys. Stream
+# one document per creator, retaining only the IDs for the set-based queries.
+_INPUTS = _ORIGINS + """
+SELECT c.submission_id, c.ingestion_type, s.changes, a.raw, o.order_number
+FROM origins c JOIN submissions s ON s.id=c.submission_id
+JOIN source_artifacts a ON a.id=s.artifact_id
+LEFT JOIN transport_orders o ON o.id=c.order_id
+WHERE c.creator_count=1 AND c.completed_at IS NOT NULL AND c.issues='[]'::jsonb
+  AND c.ingestion_type=c.message_type AND octet_length(a.raw) BETWEEN 1 AND :max_bytes
+"""
+
+
+def _valid_document(kind: str, raw: bytes, order_number: str | None, changes: list) -> bool:
+    if kind == "ASN":
+        return process_asn(raw).advice is not None and changes == []
+    if kind != "T1":
+        return False
+    result = process_t1(raw)
+    if result.order is None or result.order.order_number != order_number:
+        return False
+    # JSON stores the location tuple as an array. Compare the entire sequence,
+    # including the empty sequence when no normalization was performed.
+    expected = [asdict(change) | {"location": list(change.location)} for change in result.changes]
+    return changes == expected
+
+
+def _verified_creators(conn: Connection, params: dict, *, publishing: bool) -> list[int]:
+    # Publication uses READ COMMITTED after waiting for the matching lock.
+    # Hold the validated inputs stable until both transition statements finish.
+    query = _INPUTS + (" FOR SHARE OF s, a" if publishing else "")
+    inputs = text(query).bindparams(max_bytes=MAX_MESSAGE_BYTES).execution_options(yield_per=16)
+    with conn.execute(inputs, params) as rows:
+        return [r.submission_id for r in rows
+                if _valid_document(r.ingestion_type, r.raw, r.order_number, r.changes)]
+
+
+_ELIGIBLE = _ORIGINS + """
+, documents AS MATERIALIZED (
     SELECT o.*, publication_document(a.raw) AS doc
     FROM origins o JOIN source_artifacts a ON a.id=o.artifact_id
-    WHERE o.creator_count=1 AND o.completed_at IS NOT NULL AND o.issues='[]'::jsonb
-      AND o.ingestion_type=o.message_type AND octet_length(a.raw) BETWEEN 1 AND 262144
+    WHERE o.submission_id=ANY(CAST(:verified AS bigint[]))
 ), valid_origins AS (
     SELECT * FROM documents WHERE doc @> jsonb_build_object(
         'source', source, 'type', message_type, 'message_id', message_id
@@ -57,18 +101,10 @@ _ELIGIBLE = VERIFIED + """
           'part_number', l.part_number, 'unit', l.unit, 'order_reference',
           jsonb_build_object('order_source', l.order_source, 'order_number', l.order_number,
                              'line_number', l.order_line_number))
-      AND CASE WHEN jsonb_typeof(item->'quantity')='string'
-                AND item->>'quantity' ~ '^[0-9]{1,12}([.][0-9]{1,6})?$'
-               THEN (item->>'quantity')::numeric=l.quantity ELSE false END
+      AND (item->>'quantity')::numeric=l.quantity
       AND dst.doc @> jsonb_build_object('supplier_code', o.supplier_code, 'plant_code', o.plant_code,
           'lines', jsonb_build_array(jsonb_build_object(
               'line_number', c.target_line_number, 'part_number', l.part_number)))
-      -- Preserve the authorized T1 trim by following its recorded before/after values.
-      AND (dst.doc->>'order_number'=o.order_number OR (
-          o.source='SYN-A' AND dst.changes @> jsonb_build_array(jsonb_build_object(
-              'rule_version', 'SYN-A.order-trim.v1', 'before', dst.doc->>'order_number',
-              'after', o.order_number, 'location', jsonb_build_array('order_number')))
-      ))
 )
 """
 
@@ -104,8 +140,9 @@ def publish_order(engine: Engine, key: int) -> dict | None:
     with engine.begin() as conn:
         lock_matching(conn)
         params = _params(key)
-        if conn.scalar(text("SELECT id FROM transport_orders WHERE id=:key"), params) is None:
+        if conn.scalar(text("SELECT id FROM transport_orders WHERE id=:key FOR SHARE"), params) is None:
             return None
+        params["verified"] = _verified_creators(conn, params, publishing=True)
         retired = conn.execute(_RETIRE, params).rowcount
         counts = conn.execute(_PUBLISH, params).mappings().one()
         return dict(counts) | {"superseded": retired}
@@ -143,8 +180,10 @@ SELECT asn_id, asn_line_number, {page("versions", "id")}, {page("events", "id")}
 
 
 def current_facts(engine: Engine, key: int, **paging: int) -> dict | None:
-    with engine.connect() as conn:
-        row = conn.execute(_CURRENT, _params(key) | paging).mappings().one_or_none()
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        params = _params(key) | paging
+        params["verified"] = _verified_creators(conn, params, publishing=False)
+        row = conn.execute(_CURRENT, params).mappings().one_or_none()
     return dict(row) if row else None
 
 

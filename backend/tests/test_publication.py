@@ -323,3 +323,83 @@ def test_replacement_across_targets_preserves_line_history(db, client):
     history = client.get(HISTORY).json()
     assert [v["order_id"] for v in history["versions"]["items"]] == [2, 1]
     assert [e["event_type"] for e in history["events"]["items"]] == EXPECTED["events"]
+
+
+def assert_provenance_blocked(client):
+    current = client.get(GET).json()
+    assert current["facts"]["total"] == current["totals"]["total"] == 0
+    assert client.post(POST).json() == EXPECTED["excluded"] | {"superseded": 1}
+    assert client.post(POST).json() == EXPECTED["excluded"]
+    assert client.get(HISTORY).json()["versions"]["total"] == 1
+
+
+@pytest.mark.parametrize("kind", ["T1", "ASN"])
+@pytest.mark.parametrize("fault", ["duplicate_key", "missing", "type", "extra", "duplicate_line"])
+def test_strict_creator_contract(db, client, kind, fault):
+    order(db)
+    advice(db)
+    assert client.post(POST).json() == EXPECTED["first"]
+    with db.begin() as conn:
+        key, raw = conn.exec_driver_sql("""
+            SELECT a.id, a.raw FROM source_artifacts a JOIN submissions s ON s.artifact_id=a.id
+            WHERE s.ingestion_type=%s
+        """, (kind,)).one()
+        doc = json.loads(raw)
+        if fault == "missing":
+            del doc["dispatch_date"]
+        elif fault == "type":
+            doc["dispatch_date"] = 20260301
+        elif fault == "extra":
+            doc["lines"][0]["unexpected"] = True
+        elif fault == "duplicate_line":
+            doc["lines"].append(doc["lines"][0])
+        raw = json.dumps(doc).encode()
+        if fault == "duplicate_key":
+            raw = raw.replace(b'"part_number":', b'"part_number":"other","part_number":', 1)
+        conn.exec_driver_sql("UPDATE source_artifacts SET raw=%s WHERE id=%s", (raw, key))
+    assert_provenance_blocked(client)
+
+
+@pytest.mark.parametrize("replacement", [" other ", 123, "123", " 123 "],
+                         ids=["forged-trim", "numeric-id", "spurious-change", "missing-change"])
+def test_recompute_t1_normalization(db, client, replacement):
+    doc = dict(**HEADER, type="T1", source="SYN-A", message_id="M", order_number=" 123 ",
+               lines=[dict(line_number="01", part_number="A")])
+    submit_t1(db, json.dumps(doc).encode())
+    advice(db, "A", LINE | dict(order_reference=dict(order_source="SYN-A", order_number="123",
+                                                     line_number="01")))
+    assert client.post(POST).json() == EXPECTED["first"]
+    assert client.get(GET).json()["facts"]["total"] == 1
+    with db.begin() as conn:
+        doc["order_number"] = replacement
+        conn.exec_driver_sql("UPDATE source_artifacts SET raw=%s WHERE id=1", (json.dumps(doc).encode(),))
+        if replacement == " other ":
+            forged_changes = [{"before": replacement, "after": "123", "location": ["order_number"],
+                               "rule_version": "SYN-A.order-trim.v1"}]
+            conn.exec_driver_sql("UPDATE submissions SET changes=%s::jsonb WHERE id=1",
+                                 (json.dumps(forged_changes),))
+        elif replacement == " 123 ":
+            conn.exec_driver_sql("UPDATE submissions SET changes='[]' WHERE id=1")
+    assert_provenance_blocked(client)
+
+
+def test_current_read_uses_one_snapshot_across_provenance_and_totals(db, client):
+    order(db)
+    advice(db)
+    assert client.post(POST).json() == EXPECTED["first"]
+    changed = False
+
+    @event.listens_for(db, "before_cursor_execute")
+    def update_between_reads(conn, cursor, statement, params, context, many):
+        nonlocal changed
+        if not changed and "trusted AS (" in statement:
+            with db.begin() as writer:
+                lock_matching(writer)
+                replace_decision(writer)
+            changed = True
+
+    current = client.get(GET).json()
+    assert changed
+    assert current["facts"]["items"][0]["decision_id"] == 1
+    assert current["totals"]["items"][0]["reported_despatched"] == "3"
+    assert client.get(GET).json()["facts"]["total"] == 0

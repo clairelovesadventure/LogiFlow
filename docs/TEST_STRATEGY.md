@@ -164,6 +164,14 @@ The deterministic `candidate-predictions.v1` document names `rank.v1` and `exact
 
 The completion marker binds both new read-only files by SHA-256, records the evaluation count and extends the runner fingerprint to include ranking, storage and export code. The [offline scorer](../backend/evaluation/candidate_scorer.py) verifies the baseline freeze, candidate files, versions, counts, timing and row structure before opening development labels. It reuses independent input, manifest, label and graph verification. Duplicate source or target identities, invalid business keys, inconsistent outcome, pool size, score, tie count or semantic rank fail validation. A valid inventory with missing or unexpected predictions is still scored. Existing operational isolation and trusted-manifest limitations apply.
 
+### Cross-artifact integrity
+
+Before writing candidate files, the runner requires a one-to-one correspondence between the final unresolved exact sources and exported evaluations, including blocked and empty results. Both sides use complete business keys. Candidate scoring checks both verified inventories before loading private manifests or labels. Duplicate final source keys or a candidate evaluation for an already matched decision invalidate the candidate run. Baseline-only scoring retains its independent anomaly handling.
+
+The candidate report's `inventory` compares artifacts independently of the label-based `missing` and `unexpected` diagnostics. It lists `missing_evaluations` for unresolved exact decisions without an evaluation and `orphan_sources` for evaluations absent from the final exact inventory. It records `missing_count`, `orphan_count` and `orphan_recommendations`. Raw outcome and proposal diagnostics retain orphan rows. Coverage, retrieval recall and both Top-K bounds exclude orphan targets in every slice. Missing and orphan predictions for labelled positives therefore earn zero hits without shrinking either denominator.
+
+The manual regression holds the labelled positive and correct target fixed while varying the frozen source inventories. A matched source fails before label access, an orphan and a missing evaluation receive zero credit, and a valid unique top target earns guaranteed credit. Runner checks also cover substitutions with the same row count.
+
 ### Predeclared denominators
 
 The [metrics](../backend/evaluation/candidate_metrics.py) use final labels independently of ingestion success and exported decisions. Count each STATUS position separately. Both populations report their denominator, proposed and retrieved counts, coverage, retrieval recall and raw hits at each K.

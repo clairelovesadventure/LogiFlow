@@ -54,6 +54,8 @@ uv run --locked python -m evaluation.candidate_scorer "$run_id"
 
 The optional phase uses the same isolated PostgreSQL 16 schema after the last arrival. It adds frozen `candidate_predictions.json` and `candidate_timing.json`. The offline candidate scorer writes `candidate_report.json` independently of baseline accuracy. Compare prediction bytes across repetitions and keep timing separate. A baseline-only run cannot be scored for candidates. See [candidate metrics](docs/TEST_STRATEGY.md#candidate-retrieval-evaluation) for label populations and tie handling. Full development experiments and held-out comparisons remain pending.
 
+Before freezing, the runner requires exactly one evaluation per unresolved final exact decision. Before opening labels, the candidate scorer rejects evaluations attached to matched decisions. Check the report's `inventory` for missing evaluations and orphan sources. Neither earns retrieval credit.
+
 ## Local development
 
 Use Python 3.12, uv and Docker Compose. From the repository root, copy .env.example to .env if absent and set distinct local passwords. Keep .env private. Compose reads it automatically. Pass it to uv for Python commands.

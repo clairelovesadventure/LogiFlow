@@ -267,3 +267,85 @@ def test_status_reference_positions_and_missing_prediction():
     assert result["missing"] == [[*event, 1]]
     assert result["primary"]["denominator"] == 2
     assert result["primary"]["recall_at"]["1"]["guaranteed"] == .5
+
+
+@pytest.mark.parametrize("scenario", ["matched", "orphan", "missing", "valid"])
+def test_cross_artifact_inventory(tmp_path, monkeypatch, scenario):
+    """Same labelled positive and correct target, varying only the two final inventories."""
+    from evaluation import candidate_scorer
+    from evaluation.artifacts import digest, write
+    from test_evaluation import ASN, FIRST, LINE, ORDER, decision
+
+    decisions = [decision(FIRST, ORDER)]
+    if scenario != "orphan":
+        decisions.append(decision(ASN, LINE if scenario == "matched" else None))
+    run, root = manual_run(tmp_path, decisions=decisions)
+    labels_path = root / "ground_truth/manual/labels.json"
+    labels = read_json(labels_path.read_bytes())
+    labels["instances"]["2"*32]["observable"] = "ambiguous"
+    labels_path.write_bytes(encode(labels))
+    manifest_path = root / "private/manual/manifest.json"
+    manifest = read_json(manifest_path.read_bytes())
+    manifest["sha256"]["ground_truth/labels.json"] = digest(labels_path.read_bytes())
+    manifest_path.write_bytes(encode(manifest))
+
+    item = row("A", ("001", 50, 1))
+    item["source"] = list(ASN)
+    item["candidates"][0]["target"] = list(LINE)
+    rows = [] if scenario == "missing" else [item]
+    marker = run / "frozen.json"
+    meta = read_json(marker.read_bytes())
+    marker.unlink()
+    timing = dict(samples=len(rows), elapsed_ns=100, latency_ns=[80]*len(rows))
+    write(marker, dict(meta, candidate_schema="candidate-predictions.v1", candidate_policy="rank.v1",
+                       candidate_count=len(rows), candidate_timing_sha256=write(run / "candidate_timing.json", timing),
+                       candidate_predictions_sha256=write(run / "candidate_predictions.json", document(*rows))))
+    monkeypatch.setattr(candidate_scorer, "ROOT", root.parent)
+    monkeypatch.setattr(candidate_scorer, "RESULTS", tmp_path)
+    if scenario == "matched":
+        monkeypatch.setattr(candidate_scorer, "verified_truth", lambda *_: pytest.fail("opened truth"))
+        with pytest.raises(ValueError, match="matched exact"):
+            candidate_scorer.score(run.name)
+        assert not (run / "candidate_report.json").exists()
+        return
+
+    result = candidate_scorer.score(run.name)
+    inventory = result["inventory"]
+    assert inventory["missing_evaluations"] == ([list(ASN)] if scenario == "missing" else [])
+    assert inventory["orphan_sources"] == ([list(ASN)] if scenario == "orphan" else [])
+    assert inventory["orphan_recommendations"] == int(scenario == "orphan")
+    for group in [result["overall"], result["by_fault"]["none"], result["by_type"]["ASN"],
+                  result["by_observation"]["ambiguous"]]:
+        assert group["outcomes"]["ranked"] == int(scenario != "missing")
+        for population in ("primary", "broader"):
+            metrics = group[population]
+            assert metrics["denominator"] == 1
+            assert metrics["retrieved"] == int(scenario == "valid")
+            for cutoff in metrics["recall_at"].values():
+                assert cutoff["optimistic"] == cutoff["guaranteed"] == int(scenario == "valid")
+
+
+@pytest.mark.parametrize("sources", [[], ["X"], ["A", "A"]])
+def test_runner_rejects_inventory_mismatch_before_freeze(tmp_path, monkeypatch, sources):
+    from evaluation import candidate_export, runner
+    from test_evaluation import decision
+
+    manual_run(tmp_path)
+    predictions = dict(decisions=[decision(source("A"))])
+
+    @contextmanager
+    def isolated(schema):
+        yield None, (16, 0)
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "runs")
+    monkeypatch.setattr(runner, "isolated_database", isolated)
+    monkeypatch.setattr(runner, "process", lambda *_: (predictions, {}))
+    monkeypatch.setattr(runner, "final_decisions", lambda _: predictions["decisions"])
+    monkeypatch.setattr(candidate_export, "export", lambda _: (
+        document(*(row(name, ("O", 50, 1)) for name in sources)), {}))
+    with pytest.raises(ValueError, match="inventory"):
+        runner.run("manual", candidates=True)
+    directory, = runner.RESULTS.iterdir()
+    assert not (directory / "frozen.json").exists()
+    assert not (directory / "candidate_predictions.json").exists()

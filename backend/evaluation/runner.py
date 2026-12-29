@@ -15,7 +15,10 @@ from database import database_engine
 from matching import RULE_VERSION
 from persistence import submit_asn, submit_status, submit_t1
 
-from .artifacts import BACKEND, RESULTS, ROOT, ROUTES, checksums, digest, encode, identifier, inputs, require, stage, write
+from .artifacts import (
+    BACKEND, RESULTS, ROOT, ROUTES, candidate_inventory, checksums, digest, encode,
+    identifier, inputs, require, stage, write,
+)
 
 SERVICES = {"T1": submit_t1, "STATUS": submit_status, "ASN": submit_asn}
 
@@ -133,6 +136,8 @@ def run(dataset: str, *, candidates: bool = False) -> str:
 
             ranked, candidate_timing = export(engine)
             require(final_decisions(engine) == predictions["decisions"], "exact decisions changed")
+            missing, orphans = candidate_inventory(predictions["decisions"], ranked["evaluations"])
+            require(not missing and not orphans, "candidate inventory differs from final unresolved decisions")
             extra = freeze(directory, ranked, candidate_timing)
     require(source_identity(candidates) == fingerprint, "runner sources changed during run")
     prediction_hash = write(directory / "predictions.json", predictions)

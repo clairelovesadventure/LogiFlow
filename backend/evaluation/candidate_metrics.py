@@ -98,7 +98,7 @@ def _recall(population: list[Case], proposals: dict) -> dict:
                 retrieved=len(positions), retrieval_recall=ratio(len(positions), n), recall_at=recall)
 
 
-def measure(cases: list[Case], rows: list[dict]) -> dict:
+def measure(cases: list[Case], rows: list[dict], *, orphans: set[tuple] | None = None) -> dict:
     """Rows are validated once before slicing. Only labels determine population membership."""
     primary = [c for c in cases if c.observable in PRIMARY]
     supported = {c.source for c in primary}
@@ -106,11 +106,13 @@ def measure(cases: list[Case], rows: list[dict]) -> dict:
     expected = {c.source for c in cases if c.observable in EXPECTED}
     negatives = {c.source for c in cases if c.observable == "unmatched"}
     proposals = {tuple(r["source"]): r["candidates"] for r in rows}
+    # Keep raw proposals for anomaly diagnostics, but never reward orphan targets.
+    eligible = {key: items for key, items in proposals.items() if not orphans or key not in orphans}
     negative_proposals = sum(bool(proposals.get(key)) for key in negatives)
     nonempty = {key for key in expected if proposals.get(key)}
     outcomes = Counter(r["outcome"] for r in rows if tuple(r["source"]) in expected)
     return dict(
-        primary=_recall(primary, proposals), broader=_recall(broader, proposals),
+        primary=_recall(primary, eligible), broader=_recall(broader, eligible),
         expected_references=len(expected), negative_references=len(negatives),
         negative_proposals=negative_proposals, negative_proposal_rate=ratio(negative_proposals, len(negatives)),
         missing=[list(key) for key in sorted(expected - proposals.keys())],

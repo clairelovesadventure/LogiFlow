@@ -39,7 +39,7 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 
 - F01–F02.1 implemented the responsive frontend and interaction tests using synthetic fixtures.
 - F03.1 implemented the [Bronze read API](../README.md#bronze-dashboard-api) for submission counts, rolling UTC activity, filtered pages and evidence inspection.
-- F03.2 will define Silver and Gold dashboard aggregates with independent counting scopes.
+- F03.2 implemented the [evidence dashboard API](../README.md#silver-and-gold-dashboard-api) with verified Silver assertions, current advisory evaluations, revalidated Gold versions and overlapping exception categories.
 - Later integration will connect typed clients and presentation adapters to the live endpoints. The dashboard continues to use synthetic fixtures until then.
 
 ## P1 AI-enabled portfolio demo

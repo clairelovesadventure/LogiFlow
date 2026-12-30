@@ -6,7 +6,11 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import Engine, text
 
+from publication import version_counts
 from queries import submission_evidence
+from ranking_store import current_counts
+from reconciliation import ORDER_COVERAGE
+from silver_queries import EXACT_VERSION, OWNERSHIP, VERIFIED
 
 
 @contextmanager
@@ -85,3 +89,36 @@ def detail(engine: Engine, key: int) -> dict | None:
     if row is not None:
         row["outcome"] = row.pop("status")
     return row
+
+
+_SILVER = text(VERIFIED + OWNERSHIP.format(local="") + ORDER_COVERAGE + """
+SELECT count(*) FILTER (WHERE issue IS NULL AND status_event_id IS NOT NULL) AS verified_status_references,
+       count(*) FILTER (WHERE issue IS NULL AND asn_id IS NOT NULL) AS verified_asn_lines,
+       count(*) FILTER (WHERE issue IS NOT NULL) AS unresolved_references,
+       (SELECT count(*) FROM ownership WHERE trips > 1) AS cross_trip_conflict_orders,
+       (SELECT count(DISTINCT o.id) FROM orders o LEFT JOIN coverage c ON c.order_id=o.id
+        WHERE c.units IS NULL OR c.units=0) AS orders_missing_despatch_evidence
+FROM checked
+""")
+
+
+def evidence(engine: Engine) -> dict:
+    with _snapshot(engine) as conn:
+        counts = conn.execute(_SILVER, {"version": EXACT_VERSION}).one()
+        evaluations, ambiguous = current_counts(conn)
+        gold = version_counts(conn)
+    silver = dict(
+        verified_status_references=counts.verified_status_references,
+        verified_asn_lines=counts.verified_asn_lines,
+        verified_relationships=counts.verified_status_references + counts.verified_asn_lines,
+        unresolved_references=counts.unresolved_references,
+        current_candidate_evaluations=evaluations,
+        ambiguous_candidate_evaluations=ambiguous,
+    )
+    exceptions = dict(
+        unresolved_references=counts.unresolved_references,
+        ambiguous_candidate_evaluations=ambiguous,
+        orders_missing_despatch_evidence=counts.orders_missing_despatch_evidence,
+        cross_trip_conflict_orders=counts.cross_trip_conflict_orders,
+    )
+    return dict(silver=silver, gold=gold, exceptions=exceptions)

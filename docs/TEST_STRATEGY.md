@@ -266,3 +266,24 @@ SHA-256 values below cover canonical input inventories, deterministic files and 
 Run [dashboard regressions](../backend/tests/test_dashboard.py) with the full locked PostgreSQL 16 suite. Manual expectations cover all seven outcomes, replay versus creation, JSON and CSV lineage, rejected items, UTC boundary instants, zero buckets, weekly sums and literal source filtering. Tests exercise tied timestamps, empty pages, bigint strings, unknown metadata, OpenAPI and sanitized failures. They verify transaction settings, commit a second attempt between count and page reads, and compare operational results before and after dashboard retrieval. The frontend fixture tests remain independent until integration.
 
 The dashboard request tests reject Unix timestamps, datetime strings, invalid dates and noncanonical offsets. They cover leap days, calendar window limits, offsets around the JavaScript safe integer boundary, signed-bigint overflow, filtered empty pages and the generated OpenAPI parameter schemas. Independent lineage tests use literal JSON and CSV envelopes, hand-authored expected child bytes and distinct identity ranges in a fresh test schema. They compare stored bytes and child SHA-256 digests, including a rejected message with unknown identity and a replay that reuses the original logical message and order.
+
+## Silver and Gold dashboard
+
+Run [evidence regressions](../backend/tests/test_dashboard_evidence.py) in the locked PostgreSQL 16 suite. The tests use hand-authored orders, events and advices with independent counts. They check missing and inconsistent decisions, repeated trip associations, partial order coverage, incompatible units, stale fingerprints, tied and blocked evaluations, late evidence, overflow, publication lifecycle and strict CSV and original-document checks. They compare resource reads before and after the dashboard, inspect database transaction settings and commit an order and publication on separate connections during a read. A 35-fact, 35-evaluation case crosses the 32-row processing boundary.
+
+For a local cost check, issue ten sequential TestClient GETs after the initial request in each of `test_empty_and_schema` and `test_full_traversal`. Time the complete GET with a monotonic timer and count SQLAlchemy cursor executions starting with SELECT or WITH. Exclude fixture setup, initial request and transaction-control statements.
+
+| PostgreSQL 16.16 fixture | Samples | Median | Range | SELECT/WITH executions on last request |
+|---|---:|---:|---:|---:|
+| Empty | 10 | 8.92 ms | 8.40–11.04 ms | 4 |
+| One order, 70 ASN lines, 35 current evaluations and 35 open facts | 10 | 82.76 ms | 69.12–92.79 ms | 43 |
+
+These observations include local application and serialization time. They exclude external HTTP transport, concurrent load and CSV replay in the timed fixtures. SQL execution counts exclude cursor fetch round trips. These measurements do not establish production latency or capacity.
+
+### Evidence snapshot and batch regression controls
+
+The dashboard observer registers temporary SQLAlchemy Engine listeners for one TestClient request across all engines. It records connections and transaction starts, then probes PostgreSQL read-only mode, isolation, backend PID and snapshot alongside the application transaction identity. Only the explicitly tagged concurrent fixture writer is exempt. The observer skips probing transaction setup statements to avoid acquiring an early snapshot. Listeners are removed on context exit, including failure paths. Negative controls require detection of an independent read-write connection, an independent read-only connection and two transactions on the same connection. The concurrent writer check verifies that changes become visible on the next request.
+
+The mixed candidate fixture exercises 66 decisions in three fetches. Four have stale latest evaluations despite older matching fingerprints, and four more have changed source observations. Of 58 current evaluations, 55 are ambiguous and three are uniquely ranked. Test-only ascending and descending ordering verifies each identity exactly once regardless of the database's native source order.
+
+The Gold fixture checks two passes over open version IDs in groups of 32, 32 and 2, across two orders. Changed decisions, invalid creator evidence and corrupted artifacts make positions 15, 17, 31, 33, 63 and 65 stale. Positions 16, 32, 64 and 66 stay trusted. Expected counts are 60 trusted, six stale open and two superseded. These are publication traversal positions, independent of the order in which PostgreSQL returns creator documents. The audit event count remains 70.

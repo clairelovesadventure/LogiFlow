@@ -24,22 +24,34 @@ _SAME = " AND ".join(f"p.{name}=e.{name}" for name in _FIELDS)
 
 # Scope diagnostics by assertion or observation. Only VERIFIED can authorize a
 # relationship. Count creators before filtering to reject ambiguous provenance.
-_ORIGINS = VERIFIED + """
+_ORIGIN_SCOPE = """
 , candidates AS (
-    SELECT * FROM checked WHERE asn_id IS NOT NULL AND (order_id=:key OR observed_order_id=:key)
+    SELECT * FROM checked WHERE asn_id IS NOT NULL AND ({assertions})
 ), origins AS (
     SELECT c.*, s.ingestion_type, s.issues, s.completed_at,
            m.source, m.message_id, m.message_type,
            count(*) OVER (PARTITION BY c.asn_id, c.order_id) AS creator_count
     FROM creators c JOIN submissions s ON s.id=c.submission_id
     JOIN logical_messages m ON m.id=s.logical_message_id
-    WHERE c.order_id=:key OR c.asn_id IN (SELECT asn_id FROM candidates)
+    WHERE {orders} OR c.asn_id IN (SELECT asn_id FROM candidates)
 )
 """
 
+_ORIGINS = VERIFIED + _ORIGIN_SCOPE.format(
+    assertions="order_id=:key OR observed_order_id=:key", orders="c.order_id=:key",
+)
+# Limit both creator validation and the SQL comparison to this batch of open lines.
+_BATCH_ORIGINS = VERIFIED + _ORIGIN_SCOPE.format(
+    assertions="""(asn_id, asn_line_number, order_id) IN (
+        SELECT asn_id, asn_line_number, order_id FROM published_despatch_facts
+        WHERE id=ANY(CAST(:ids AS bigint[])) AND superseded_at IS NULL
+    )""",
+    orders="c.order_id IN (SELECT order_id FROM candidates)",
+)
+
 # Validate the original bytes before JSONB can collapse duplicate keys. Stream
 # one document per creator, retaining only the IDs for the set-based queries.
-_INPUTS = _ORIGINS + """
+_INPUTS = """
 SELECT c.submission_id, c.ingestion_type, s.changes, a.raw, o.order_number, i.batch_id, i.position
 FROM origins c JOIN submissions s ON s.id=c.submission_id
 JOIN source_artifacts a ON a.id=s.artifact_id
@@ -87,10 +99,10 @@ def _valid_parent(conn: Connection, batch_id: int, position: int, child: bytes, 
             and 0 <= position < len(replay.items) and replay.items[position] == child)
 
 
-def _verified_creators(conn: Connection, params: dict, *, publishing: bool) -> list[int]:
+def _verified_creators(conn: Connection, params: dict, *, publishing: bool, origins: str = _ORIGINS) -> list[int]:
     # Publication uses READ COMMITTED after waiting for the matching lock.
     # Hold the validated inputs stable until both transition statements finish.
-    query = _INPUTS + (" FOR SHARE OF s, a" if publishing else "")
+    query = origins + _INPUTS + (" FOR SHARE OF s, a" if publishing else "")
     inputs = text(query).bindparams(max_bytes=MAX_MESSAGE_BYTES).execution_options(yield_per=16)
     with conn.execute(inputs, params) as rows:
         verified = []
@@ -107,7 +119,7 @@ def _verified_creators(conn: Connection, params: dict, *, publishing: bool) -> l
         return verified
 
 
-_ELIGIBLE = _ORIGINS + """
+_ELIGIBILITY = """
 , documents AS MATERIALIZED (
     SELECT o.*, publication_document(a.raw) AS doc
     FROM origins o JOIN source_artifacts a ON a.id=o.artifact_id
@@ -129,7 +141,7 @@ _ELIGIBLE = _ORIGINS + """
     JOIN despatch_advices a ON a.id=c.asn_id
     JOIN transport_orders o ON o.id=c.order_id
     CROSS JOIN LATERAL (SELECT src.doc->'lines'->l.position AS item) raw_line
-    WHERE c.issue IS NULL AND c.order_id=:key
+    WHERE c.issue IS NULL {target_filter}
       AND src.doc @> jsonb_build_object('advice_number', a.advice_number,
           'supplier_code', a.supplier_code, 'plant_code', a.plant_code)
       AND item @> jsonb_build_object('line_number', l.line_number,
@@ -142,6 +154,8 @@ _ELIGIBLE = _ORIGINS + """
               'line_number', c.target_line_number, 'part_number', l.part_number)))
 )
 """
+
+_ELIGIBLE = _ORIGINS + _ELIGIBILITY.format(target_filter="AND c.order_id=:key")
 
 # Retire first so the partial unique index also permits a changed target.
 _RETIRE = text(_ELIGIBLE + f"""
@@ -187,11 +201,15 @@ def publish_order(engine: Engine, key: int) -> dict | None:
 _DISPLAY = ", ".join("quantity::text AS quantity" if k == "quantity" else k for k in _FIELDS)
 _DISPLAY += ", id, published_at, superseded_at, actor"
 
-_CURRENT = text(_ELIGIBLE + f"""
+_TRUSTED = f"""
 , trusted AS (
     SELECT p.* FROM published_despatch_facts p JOIN eligible e ON {_SAME}
     WHERE p.superseded_at IS NULL
-), facts AS (
+)
+"""
+
+_CURRENT = text(_ELIGIBLE + _TRUSTED + f"""
+, facts AS (
     SELECT {_DISPLAY} FROM trusted
 ), totals AS (
     SELECT order_line_number, part_number, unit, sum(quantity)::text AS reported_despatched
@@ -201,6 +219,27 @@ SELECT id AS order_id, {page("facts", "id")},
        {page("totals", "order_line_number, part_number, unit")}
 FROM transport_orders WHERE id=:key
 """)
+
+_COUNT_TRUSTED = text(_BATCH_ORIGINS + _ELIGIBILITY.format(target_filter="") + _TRUSTED
+                      + "SELECT count(*) FROM trusted")
+
+
+def version_counts(conn: Connection) -> dict:
+    """Verify every open version within the caller's read-only snapshot."""
+    retired = conn.scalar(text("SELECT count(*) FROM published_despatch_facts WHERE superseded_at IS NOT NULL"))
+    open_ids = text("""
+        SELECT id FROM published_despatch_facts WHERE superseded_at IS NULL ORDER BY order_id, id
+    """).execution_options(yield_per=32)
+    trusted = stale = 0
+    with conn.execute(open_ids) as rows:
+        for ids in rows.scalars().partitions(32):
+            params = dict(ids=list(ids), version=EXACT_VERSION, policy=POLICY_VERSION)
+            params["verified"] = _verified_creators(conn, params, publishing=False, origins=_BATCH_ORIGINS)
+            count = conn.scalar(_COUNT_TRUSTED, params)
+            trusted += count
+            stale += len(ids) - count
+    return dict(current_trusted_facts=trusted, stale_open_versions=stale, superseded_versions=retired)
+
 
 _HISTORY = text(f"""
 WITH origin AS (

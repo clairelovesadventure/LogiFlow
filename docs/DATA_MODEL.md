@@ -188,3 +188,27 @@ Each row of `submissions` contributes exactly one attempt, including each accept
 The seven disjoint counts sum to `total`. An interrupted attempt can remain pending if failure recording could not complete. These statuses are independent of matching, reconciliation and publication. Activity groups by `submissions.created_at` using UTC half-open intervals. Completion can change a past bucket's outcome distribution. Outcome-transition history cannot be reconstructed.
 
 `ingestion_type` records the requested route and can be null on legacy attempts. Only a linked logical message supplies `source`, `message_type`, business `message_id` and canonical references. Missing values remain null. The submission artifact ID and SHA-256 describe the submitted message bytes. A batch child also exposes its batch ID, zero-based position, parent artifact ID, format and adapter version. For CSV, the child digest covers derived JSON and the parent identifies the original CSV bytes. No stored source evidence is synthesized.
+
+## Dashboard evidence counts
+
+All populations refer to one read snapshot. The dashboard adds no stored state.
+
+| Field | Counting unit and inclusion rule |
+|---|---|
+| `silver.verified_status_references` | One canonical STATUS event and reference position passing the shared current exact verification |
+| `silver.verified_asn_lines` | One canonical advice and line number passing the same verification against its order line |
+| `silver.verified_relationships` | Sum of those two disjoint assertion populations, including separate references to the same target |
+| `silver.unresolved_references` | All remaining assertions, including missing decisions, pending, unmatched, conflicting and inconsistent evidence |
+| `silver.current_candidate_evaluations` | At most one latest rank.v1 evaluation per current unresolved exact decision, with available inputs and matching fingerprint. Includes blocked, insufficient, empty and overflow outcomes |
+| `silver.ambiguous_candidate_evaluations` | Current evaluations whose outcome is ambiguous because first place is tied |
+| `gold.current_trusted_facts` | Open publication versions passing the full current publication.v1 read policy |
+| `gold.stale_open_versions` | Remaining open versions, including any that lost trust after a decision or provenance change |
+| `gold.superseded_versions` | All versions with a supersession timestamp, regardless of present eligibility |
+| `exceptions.orders_missing_despatch_evidence` | Distinct canonical orders with no lines or at least one uncovered order line under order-level reconciliation |
+| `exceptions.cross_trip_conflict_orders` | Distinct orders with verified STATUS associations to more than one distinct trip globally |
+
+Verified and unresolved counts partition all canonical assertions. Advisory results never authorize relationships. The three Gold categories partition all stored versions. Unpublished Silver observations contribute no Gold facts.
+
+Exceptions also reuse the Silver unresolved and ambiguous counts. A tied evaluation can concern an unresolved assertion on an order with missing evidence. These counts cannot determine the number of unique affected business objects.
+
+Order coverage uses eligible ASN contributions independently of trip grouping. Multiple advices and incompatible units can still cover a line. Count an affected order once across all lines and never count it again through trip reconciliation. The broader comparison outcome always lacks planned, promised or received observations under the current contract. No differentiated comparison-gap count is claimed. Missing despatch evidence conveys neither a quantity of zero nor a mismatch, shortage, receipt or fulfilment conclusion.

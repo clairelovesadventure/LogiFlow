@@ -260,3 +260,9 @@ SHA-256 values below cover canonical input inventories, deterministic files and 
 | Exact scorer | `4dafababaf172dbe1b864f0807facb9ac121bb5d529fa032b6a85cc72cdf6326` |
 | Candidate scorer | `f319f969615c3b7041d861cf92bc6f5d0b5c9724b8b92f4988300c85a33b978e` |
 | uv.lock | `37da4ed0eed7edf0e3b0fa291063276db10df487423989053c33fd3673aabbe7` |
+
+## Bronze dashboard
+
+Run [dashboard regressions](../backend/tests/test_dashboard.py) with the full locked PostgreSQL 16 suite. Manual expectations cover all seven outcomes, replay versus creation, JSON and CSV lineage, rejected items, UTC boundary instants, zero buckets, weekly sums and literal source filtering. Tests exercise tied timestamps, empty pages, bigint strings, unknown metadata, OpenAPI and sanitized failures. They verify transaction settings, commit a second attempt between count and page reads, and compare operational results before and after dashboard retrieval. The frontend fixture tests remain independent until integration.
+
+The dashboard request tests reject Unix timestamps, datetime strings, invalid dates and noncanonical offsets. They cover leap days, calendar window limits, offsets around the JavaScript safe integer boundary, signed-bigint overflow, filtered empty pages and the generated OpenAPI parameter schemas. Independent lineage tests use literal JSON and CSV envelopes, hand-authored expected child bytes and distinct identity ranges in a fresh test schema. They compare stored bytes and child SHA-256 digests, including a rejected message with unknown identity and a replay that reuses the original logical message and order.

@@ -170,3 +170,21 @@ Counts group linked submissions by status, include standalone oversize errors un
 [ADR-017](adr/017-candidate-ranking.md) defines immutable Silver headers in `candidate_evaluations` and ordered evidence rows in `match_candidates`. The API serializes every bigint identity as a decimal string, including decision, conflict, creator submission and artifact IDs in nested snapshots. Keep business identifiers such as line numbers verbatim. Source snapshots use the `kind` discriminator for ASN lines and STATUS reference positions. Evidence records the observed values, classification, points and reason per feature.
 
 The current endpoint discriminates `current` and `unavailable` by `state`. Historical detail and summary rows always carry `historical`, even when the stored evaluation is also current. Availability is independent of the evaluation outcome. Overflow stores a lower bound of 101 and no candidates. Equal semantic ranks preserve ambiguity regardless of display position. Every response envelope and summary carries `advisory_only=true` and `established=false`.
+
+## Bronze dashboard projections
+
+Each row of `submissions` contributes exactly one attempt, including each accepted batch child. Batch containers and rejected items lacking a submission contribute none. Reuse of an artifact, logical message or canonical identity never merges attempts.
+
+| Current submission status | Counting scope |
+|---|---|
+| `created` | Attempts that created a canonical record |
+| `duplicate` | Replays with reused business effects |
+| `conflict` | Attempts with conflicting business or message evidence |
+| `parse_error` | Attempts rejected during parsing |
+| `validation_error` | Attempts rejected during validation |
+| `pending` | Recorded attempts without a persisted terminal outcome |
+| `failed` | Attempts with a recorded technical failure |
+
+The seven disjoint counts sum to `total`. An interrupted attempt can remain pending if failure recording could not complete. These statuses are independent of matching, reconciliation and publication. Activity groups by `submissions.created_at` using UTC half-open intervals. Completion can change a past bucket's outcome distribution. Outcome-transition history cannot be reconstructed.
+
+`ingestion_type` records the requested route and can be null on legacy attempts. Only a linked logical message supplies `source`, `message_type`, business `message_id` and canonical references. Missing values remain null. The submission artifact ID and SHA-256 describe the submitted message bytes. A batch child also exposes its batch ID, zero-based position, parent artifact ID, format and adapter version. For CSV, the child digest covers derived JSON and the parent identifies the original CSV bytes. No stored source evidence is synthesized.

@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -13,6 +13,8 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+import dashboard_api as dashboard
+import dashboard_queries
 import ranking_api as candidates
 import ranking_store
 from asn import AssertedOrder
@@ -596,6 +598,43 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     ) -> list[MatchingDecision]:
         rows = found(get_decisions(app.state.db, limit, offset, history_of=resource_id(id)))
         return [MatchingDecision.model_validate(row) for row in rows]
+
+    @app.get("/api/v1/dashboard/bronze", responses=errors)
+    def bronze_overview(
+        reference_date: dashboard.ReferenceDate | None = Query(
+            None, description="Inclusive last UTC day in YYYY-MM-DD format, 0001-01-28 through "
+                              "9999-12-30. Defaults to today in UTC.",
+        ),
+    ) -> dashboard.BronzeOverview:
+        """All persisted attempts and rolling creation windows using current outcomes."""
+        reference = reference_date or datetime.now(UTC).date()
+        return dashboard.BronzeOverview.model_validate(dashboard_queries.bronze(app.state.db, reference))
+
+    @app.get("/api/v1/dashboard/submissions", responses=errors)
+    def dashboard_submissions(
+        submission_id: dashboard.SubmissionId | None = None,
+        source: str | None = Query(None, min_length=1, max_length=128, pattern=r"^[^\x00]+$",
+                                   description="Literal case-insensitive substring of validated source"),
+        ingestion_type: Literal["T1", "STATUS", "ASN", "unknown"] | None = None,
+        outcome: dashboard.Outcome | None = None,
+        limit: int = Query(50, ge=1, le=200),
+        offset: Annotated[
+            dashboard.Offset,
+            Query(description="Decimal string from 0 through 9223372036854775807, without leading zeros."),
+        ] = "0",
+    ) -> dashboard.SubmissionPage:
+        """Filter attempts before pagination, newest creation time and highest ID first."""
+        key = int(submission_id) if submission_id is not None else None
+        page = dashboard_queries.submissions(app.state.db, limit=limit, offset=int(offset),
+                                             submission_id=key, source=source,
+                                             ingestion_type=ingestion_type, outcome=outcome)
+        return dashboard.SubmissionPage.model_validate(page)
+
+    @app.get("/api/v1/dashboard/submissions/{id}", responses=reads)
+    def dashboard_submission(id: str) -> dashboard.DashboardDetail:
+        """Inspect stored attempt evidence and batch lineage without reading artifact bytes."""
+        evidence = dashboard_queries.detail(app.state.db, resource_id(id))
+        return dashboard.DashboardDetail.model_validate(found(evidence))
 
     @app.get("/api/v1/submissions/{id}", responses=reads)
     def submission(id: str) -> SubmissionDetail:

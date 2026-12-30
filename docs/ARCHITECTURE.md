@@ -116,3 +116,15 @@ Local single-user use only. Require authenticated actors and authorized operatio
 - [ADR-015 — Bounded T1 batch ingestion](adr/015-bounded-t1-batches.md) · Accepted (architectural principle)
 - [ADR-016 — Deterministic despatch publication](adr/016-despatch-publication.md) · Accepted
 - [ADR-017 — Advisory candidate ranking](adr/017-candidate-ranking.md) · Accepted
+
+## Bronze dashboard reads
+
+FastAPI validates query parameters and uses [typed responses](../backend/dashboard_api.py). The [read model](../backend/dashboard_queries.py) uses the application engine with a short PostgreSQL READ ONLY, REPEATABLE READ transaction per request. No processing, source decoding, matching locks or publication actions run on retrieval.
+
+One aggregation groups submissions by persisted status and UTC creation day, collapsing all dates outside the 28-day window into one additional group per status. At most 29 × 7 groups reach Python. Exact integer sums across all groups give lifetime totals. The same 28 zero-filled daily counters supply both activity views. Every response validates that the seven outcomes sum to the total.
+
+List count and page queries share a parameterized filter and snapshot. A left join to a single logical message preserves attempts without validated metadata. The separate count works even beyond the last page. Detail reuses the submission evidence join with optional batch adapter metadata and never fetches raw bytes. No per-row lookups are needed.
+
+Exact totals can scan the full table. Literal substring search and deep offsets can also be expensive. The result size is bounded, with no cache or additional indexes. A later request can see new attempts or completed processing. Offset pages can shift between requests and the reference date does not freeze a snapshot.
+
+The Bronze request boundary validates the exact calendar spelling before parsing dates. Dashboard list offsets use decimal strings in both directions so generated TypeScript clients can retain the entire signed-bigint pagination range without passing through a JavaScript number. The server validates canonical digits and the upper bound before binding an exact Python integer to SQL. The bounded page limit remains numeric. Legacy pagination contracts are unchanged.

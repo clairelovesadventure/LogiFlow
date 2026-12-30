@@ -35,6 +35,13 @@ FR-ING-001, FR-NRM-001, FR-VAL-001, FR-IDM-001, FR-API-001, FR-LIN-001, NFR-SEC-
 | 11 | Implemented — Reproducible exact.v1 development baseline with frozen predictions and independent [scoring](TEST_STRATEGY.md#development-baseline). FR-EVAL-001 remains open through slice 12 | FR-SYN-001, FR-EVAL-001 |
 | 12 | Ranked candidates and frozen baseline compared on held-out data | FR-MAT-002, FR-EVAL-001 |
 
+## Operations dashboard
+
+- F01–F02.1 implemented the responsive frontend and interaction tests using synthetic fixtures.
+- F03.1 implemented the [Bronze read API](../README.md#bronze-dashboard-api) for submission counts, rolling UTC activity, filtered pages and evidence inspection.
+- F03.2 will define Silver and Gold dashboard aggregates with independent counting scopes.
+- Later integration will connect typed clients and presentation adapters to the live endpoints. The dashboard continues to use synthetic fixtures until then.
+
 ## P1 AI-enabled portfolio demo
 
 13. Link T3 confirmations to orders (FR-ING-003).

@@ -599,6 +599,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         rows = found(get_decisions(app.state.db, limit, offset, history_of=resource_id(id)))
         return [MatchingDecision.model_validate(row) for row in rows]
 
+    @app.get("/api/v1/dashboard/evidence", responses=errors)
+    def dashboard_evidence() -> dashboard.EvidenceOverview:
+        """Current Silver and Gold counts and overlapping exceptions in one read-only snapshot."""
+        return dashboard.EvidenceOverview.model_validate(dashboard_queries.evidence(app.state.db))
+
     @app.get("/api/v1/dashboard/bronze", responses=errors)
     def bronze_overview(
         reference_date: dashboard.ReferenceDate | None = Query(

@@ -97,6 +97,16 @@ List filters combine with AND. Use `submission_id` for an exact positive decimal
 
 Database IDs, counts and response offsets are decimal strings. Page limits and zero-based batch positions are small integers. Keep business identifiers as supplied, including leading zeros. Timestamps use UTC. Invalid query parameters return 422, missing or invalid detail IDs return 404 and database failures return a sanitized 503. Each request has its own snapshot. The existing `/api/v1/submissions/{id}` contract is unchanged.
 
+## Silver and Gold dashboard API
+
+`GET /api/v1/dashboard/evidence` returns three sections in one read-only snapshot. Counts are decimal strings, including `"0"` for empty populations. The endpoint has no display limits or mutation side effects.
+
+- `silver` counts verified STATUS reference positions and ASN lines, unresolved assertions and current advisory evaluations. Ambiguous evaluations are a subset of current evaluations.
+- `gold` separates current trusted despatch facts, stale open versions and superseded versions. A stored open version can lose trust before publication is refreshed.
+- `exceptions` repeats unresolved references and ambiguous evaluations and reports orders missing despatch evidence and orders disputed across trips. Categories overlap and use different units. There is no combined total.
+
+See [metric definitions](docs/DATA_MODEL.md#dashboard-evidence-counts) and [verification costs](docs/ARCHITECTURE.md#evidence-dashboard-reads). This request rechecks fingerprints and original evidence synchronously. Separate requests, including Bronze, can observe different commits. The frontend still uses illustrative fixtures and makes no live requests.
+
 ## Local T1 API
 
 After starting the development database and applying migrations, run from `backend/` with synthetic data only. Keep the service on loopback. It has no authentication or authorization.

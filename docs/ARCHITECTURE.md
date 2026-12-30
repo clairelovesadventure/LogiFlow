@@ -128,3 +128,19 @@ List count and page queries share a parameterized filter and snapshot. A left jo
 Exact totals can scan the full table. Literal substring search and deep offsets can also be expensive. The result size is bounded, with no cache or additional indexes. A later request can see new attempts or completed processing. Offset pages can shift between requests and the reference date does not freeze a snapshot.
 
 The Bronze request boundary validates the exact calendar spelling before parsing dates. Dashboard list offsets use decimal strings in both directions so generated TypeScript clients can retain the entire signed-bigint pagination range without passing through a JavaScript number. The server validates canonical digits and the upper bound before binding an exact Python integer to SQL. The bounded page limit remains numeric. Legacy pagination contracts are unchanged.
+
+## Evidence dashboard reads
+
+The [evidence projection](../backend/dashboard_queries.py) uses the same database-enforced READ ONLY, REPEATABLE READ transaction as Bronze. All queries share one connection. No publication or matching write lock, refresh, supersession or audit insert runs. Errors propagate to the existing API error handling. An incomplete read cannot produce a partial success response.
+
+1. Aggregate canonical assertions with `silver_queries.VERIFIED`, shared global trip ownership and order-level reconciliation coverage. Only distinct group keys are needed for coverage. No quantities are summed for this projection.
+2. Stream current unresolved exact sources with their latest rank.v1 evaluation headers in fetches of 32. Reconstruct the same source, gate, ordered pool and creator fingerprint used by individual reads. The existing 101-target probe detects overflow. No historical fallback is allowed. A compatible late arrival can immediately remove a previous evaluation from the count.
+3. Count retired versions in SQL. Stream all open publication IDs in batches of 32. Restrict creator checks to the corresponding ASN lines and orders. Stream creator records in fetches of 16 and apply the existing strict document parsers, recorded T1 normalization check and CSV parent replay. Use the same SQL eligibility checks and stored-column equality as current published-fact retrieval. Each batch contributes trusted and remaining stale open versions.
+
+Fetch sizes bound application working sets without limiting totals. Database work can still grow substantially. Pool reconstruction can query once per evaluated decision, each Gold batch repeats Silver verification, and batch parents can require repeated reads and CSV decoding. The server may scan or sort large relations. A long read holds its snapshot until all sections finish. Separate requests acquire independent snapshots. No cache or background precomputation is involved.
+
+### Deferred CSV parent replay optimization
+
+Several orders from one CSV batch can cause repeated reads and decoding of the same original file during Gold verification. The existing dashboard timing fixtures contain no CSV parents, so they cannot establish the cost of this work. Revisit reuse only if representative CSV workloads show that repeated parent reads or decoding materially affect request latency or resource use. Measure parent fetches, bytes read, decode time and peak memory alongside end-to-end latency, varying file size and the number of orders sharing a parent. Compare against a baseline with equivalent facts and distinct parents.
+
+Any separately approved optimization must bound retained data, respect the active snapshot and existing publication locks, and preserve adapter version, item count, logical position and exact derived-byte verification. Require identical trusted and stale classifications on valid and corrupted inputs. F03.2.1 introduces no caching or change to verification.

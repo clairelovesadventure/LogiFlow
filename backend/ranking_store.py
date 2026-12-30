@@ -20,7 +20,7 @@ _CREATORS = """
     GROUP BY m.order_id, m.asn_id, m.status_event_id HAVING count(*)=1
 """
 
-_SOURCE = text(f"""
+_SOURCE = f"""
     SELECT d.id AS decision_id, d.kind, d.rule_version, d.outcome, d.reason, d.evidence,
            d.conflict_order_id, d.asn_id, d.asn_line_number, d.status_event_id, d.reference_position,
            a.advice_number, l.position, e.event_id, coalesce(a.source,e.source) AS issuer,
@@ -35,8 +35,8 @@ _SOURCE = text(f"""
     LEFT JOIN transport_status_events e ON e.id=d.status_event_id
     LEFT JOIN status_order_references r ON r.status_event_id=e.id AND r.position=d.reference_position
     LEFT JOIN ({_CREATORS}) c ON c.asn_id=a.id OR c.status_event_id=e.id
-    WHERE d.id=:id AND d.rule_version=:rule AND d.outcome<>'matched'
-""")
+    WHERE d.rule_version=:rule AND d.outcome<>'matched'
+"""
 
 
 def _pool(conn: Connection, ref: Reference) -> list[dict]:
@@ -81,18 +81,23 @@ class _Inputs:
 
 
 def _inputs(conn: Connection, decision_id: int) -> _Inputs | None:
-    row = conn.execute(_SOURCE, {"id": decision_id, "rule": RULE_VERSION}).mappings().one_or_none()
-    if row is None or row.source_submission_id is None:
+    row = conn.execute(text(_SOURCE + " AND d.id=:id"),
+                       {"id": decision_id, "rule": RULE_VERSION}).mappings().one_or_none()
+    return _source_inputs(conn, dict(row)) if row else None
+
+
+def _source_inputs(conn: Connection, row: dict) -> _Inputs | None:
+    if row["source_submission_id"] is None:
         return None
-    ref = Reference(row.kind, row.order_source, row.order_number, row.plant_code,
-                    row.order_line_number, row.supplier_code, row.part_number)
-    request = RankingInput(ref, row.dispatch_date, row.outcome, row.reason)
+    ref = Reference(row["kind"], row["order_source"], row["order_number"], row["plant_code"],
+                    row["order_line_number"], row["supplier_code"], row["part_number"])
+    request = RankingInput(ref, row["dispatch_date"], row["outcome"], row["reason"])
     if rank(request, ()).outcome != "no_candidates":
-        return _Inputs(dict(row), request, "skipped", [])
+        return _Inputs(row, request, "skipped", [])
     targets = _pool(conn, ref)
     if any(t["target_submission_id"] is None for t in targets):
         return None
-    return _Inputs(dict(row), request, "line" if row.kind == "ASN" else "order", targets)
+    return _Inputs(row, request, "line" if row["kind"] == "ASN" else "order", targets)
 
 
 def _insert(conn: Connection, inputs: _Inputs, fingerprint: str) -> int:
@@ -175,11 +180,37 @@ def _required_inputs(conn: Connection, decision_id: int) -> _Inputs:
     raise Unavailable("evaluation_inputs_unavailable")
 
 
+_LATEST = """
+    SELECT id, fingerprint, outcome FROM candidate_evaluations
+    WHERE decision_id={decision} AND policy_version=:policy ORDER BY id DESC LIMIT 1
+"""
+
+
+def current_counts(conn: Connection) -> tuple[int, int]:
+    """Stream only evaluated current decisions. Rebuild the same bounded input pool as lookup_current."""
+    query = text(f"""
+        SELECT src.*, latest.fingerprint AS stored_fingerprint, latest.outcome AS evaluation_outcome
+        FROM ({_SOURCE}) src
+        CROSS JOIN LATERAL ({_LATEST.format(decision="src.decision_id")}) latest
+    """).execution_options(yield_per=32)
+    total = ambiguous = 0
+    with conn.execute(query, {"rule": RULE_VERSION, "policy": POLICY_VERSION}) as rows:
+        for row in rows:
+            # Evaluation columns are not part of the source fingerprint.
+            source = dict(row._mapping)
+            stored = source.pop("stored_fingerprint")
+            outcome = source.pop("evaluation_outcome")
+            inputs = _source_inputs(conn, source)
+            if inputs is None or inputs.fingerprint() != stored:
+                continue
+            total += 1
+            ambiguous += outcome == "ambiguous"
+    return total, ambiguous
+
+
 def _latest(conn: Connection, decision_id: int, fingerprint: str) -> int:
-    row = conn.execute(text("""
-        SELECT id, fingerprint FROM candidate_evaluations
-        WHERE decision_id=:id AND policy_version=:policy ORDER BY id DESC LIMIT 1
-    """), {"id": decision_id, "policy": POLICY_VERSION}).first()
+    row = conn.execute(text(_LATEST.format(decision=":id")),
+                       {"id": decision_id, "policy": POLICY_VERSION}).first()
     if not row:
         raise Unavailable("not_evaluated")
     if row.fingerprint != fingerprint:

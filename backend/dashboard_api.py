@@ -120,3 +120,36 @@ class DashboardDetail(DashboardSubmission):
     adapter_version: str | None
     issues: list[Issue]
     changes: list[Change]
+
+
+class ReferenceFindings(BaseModel):
+    unresolved_references: Count = Field(description="Canonical STATUS positions and ASN lines without a verified link")
+    ambiguous_candidate_evaluations: Count = Field(description="Current advisory evaluations with tied top scores")
+
+
+class SilverSummary(ReferenceFindings):
+    verified_status_references: Count = Field(description="Verified STATUS reference positions")
+    verified_asn_lines: Count = Field(description="Verified ASN lines linked to order lines")
+    verified_relationships: Count = Field(description="Sum of verified STATUS positions and ASN lines")
+    current_candidate_evaluations: Count = Field(description="Current rank.v1 evaluations including abstentions")
+
+
+class GoldSummary(BaseModel):
+    current_trusted_facts: Count = Field(description="Open versions passing current publication.v1 verification")
+    superseded_versions: Count = Field(description="Historical versions with a supersession timestamp")
+    stale_open_versions: Count = Field(description="Open versions failing current verification")
+
+
+class ExceptionSummary(ReferenceFindings):
+    """Categories overlap and use different counting units."""
+
+    orders_missing_despatch_evidence: Count = Field(
+        description="Orders with no lines or at least one line without eligible reported despatch evidence"
+    )
+    cross_trip_conflict_orders: Count = Field(description="Distinct orders verified against multiple trips")
+
+
+class EvidenceOverview(BaseModel):
+    silver: SilverSummary
+    gold: GoldSummary
+    exceptions: ExceptionSummary

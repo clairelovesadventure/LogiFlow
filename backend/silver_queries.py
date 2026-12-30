@@ -58,13 +58,17 @@ WITH assertions AS (
 )
 """
 
-TRIP = VERIFIED + """
+OWNERSHIP = """
 , ownership AS (
     -- Count distinct trips globally before selecting the requested trip.
-    SELECT order_id, count(DISTINCT trip_id) AS trips, bool_or(trip_id=:key) AS local_trip
+    SELECT order_id, count(DISTINCT trip_id) AS trips{local}
     FROM checked WHERE status_event_id IS NOT NULL AND issue IS NULL
     GROUP BY order_id
-), relevant_asns AS (
+)
+"""
+
+TRIP = VERIFIED + OWNERSHIP.format(local=", bool_or(trip_id=:key) AS local_trip") + """
+, relevant_asns AS (
     SELECT DISTINCT c.asn_id FROM checked c JOIN ownership g USING (order_id)
     WHERE c.asn_id IS NOT NULL AND g.local_trip
 ), scoped AS (

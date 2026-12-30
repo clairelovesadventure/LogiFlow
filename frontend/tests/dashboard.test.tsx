@@ -19,7 +19,7 @@ function setup() {
 }
 
 function checkSummary(title: string) {
-  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(title);
+  expect(within(screen.getByRole("region", { name: "Data architecture" })).getByRole("heading", { level: 2 }).textContent).toBe(title);
 }
 
 it("labels synthetic data and separates advisory evaluations from verified links", () => {
@@ -46,7 +46,7 @@ it("previews without losing the clicked selection", async () => {
 
 it("previews on focus, restores on blur and selects with Space or Enter", async () => {
   const { user, bronze, silver, gold } = setup();
-  screen.getByRole("button", { name: "Gold publication" }).focus();
+  screen.getByRole("link", { name: "Submissions" }).focus();
   await user.tab();
   expect(document.activeElement).toBe(bronze);
   checkSummary("Bronze · Ingestion summary");
@@ -73,7 +73,7 @@ it("keeps a touch selection after release", async () => {
 
 it("uses working sidebar controls to select layers", async () => {
   const { user, gold } = setup();
-  const region = screen.getByRole("region");
+  const region = screen.getByRole("region", { name: "Data architecture" });
   region.scrollIntoView = vi.fn();
   await user.click(screen.getByRole("button", { name: "Gold publication" }));
   expect(region.scrollIntoView).toHaveBeenCalledOnce();
@@ -83,7 +83,7 @@ it("uses working sidebar controls to select layers", async () => {
 
 it("restores keyboard focus after hover ends, then the pinned layer after blur", async () => {
   const { user, bronze, gold } = setup();
-  screen.getByRole("button", { name: "Gold publication" }).focus();
+  screen.getByRole("link", { name: "Submissions" }).focus();
   await user.tab();
   await user.hover(gold);
   checkSummary("Gold · Publication summary");
@@ -96,7 +96,7 @@ it("restores keyboard focus after hover ends, then the pinned layer after blur",
 
 it("retains a pointer preview when keyboard focus leaves the cards", async () => {
   const { user, gold } = setup();
-  screen.getByRole("button", { name: "Gold publication" }).focus();
+  screen.getByRole("link", { name: "Submissions" }).focus();
   await user.tab();
   await user.hover(gold);
   await user.tab({ shift: true });
@@ -110,19 +110,19 @@ it("keeps exactly one clicked selection through repeated previews", async () => 
   await user.click(bronze);
   for (const card of [silver, gold, silver]) {
     await user.hover(card);
-    expect(screen.getAllByRole("button", { pressed: true })).toEqual([bronze]);
+    expect(within(screen.getByRole("region", { name: "Data architecture" })).getAllByRole("button", { pressed: true })).toEqual([bronze]);
     await user.unhover(card);
     checkSummary("Bronze · Ingestion summary");
   }
   await user.click(gold);
   await user.unhover(gold);
-  expect(screen.getAllByRole("button", { pressed: true })).toEqual([gold]);
+  expect(within(screen.getByRole("region", { name: "Data architecture" })).getAllByRole("button", { pressed: true })).toEqual([gold]);
   checkSummary("Gold · Publication summary");
 });
 
 it("lets keyboard activation in the sidebar replace a pointer preview", async () => {
   const { user, bronze } = setup();
-  screen.getByRole("region").scrollIntoView = vi.fn();
+  screen.getByRole("region", { name: "Data architecture" }).scrollIntoView = vi.fn();
   screen.getByRole("button", { name: "Gold publication" }).focus();
   await user.hover(bronze);
   checkSummary("Bronze · Ingestion summary");

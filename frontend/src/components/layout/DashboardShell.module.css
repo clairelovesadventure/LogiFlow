@@ -301,3 +301,41 @@
 
 .workspace strong::before { content: ""; }
 .topbar, .footer { flex-wrap: wrap; }
+
+.analytics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 15px;
+  margin-block: 19px;
+}
+
+.analytics > section, .analytics + section {
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  scroll-margin-top: 16px;
+}
+
+.analytics > section { padding: clamp(16px, 1.65vw, 22px); }
+.analytics header, .analytics + section header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.analytics h2, .analytics + section h2 {
+  font-size: 17px;
+  letter-spacing: -.4px;
+  font-weight: 650;
+}
+.analytics p, .analytics + section p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+  .analytics { grid-template-columns: 1fr; }
+}

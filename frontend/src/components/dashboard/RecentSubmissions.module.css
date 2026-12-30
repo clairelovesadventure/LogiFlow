@@ -1,0 +1,96 @@
+.submissions header { padding: 20px 22px 16px; }
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.filters :is(input, select), .submissions footer button {
+  min-width: 0;
+  color: var(--ink);
+  border: 1px solid #dfe5df;
+  border-radius: 9px;
+  background: #fafbf9;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 12px;
+}
+.filters input { width: 184px; }
+.filters input::placeholder { color: var(--muted-on-canvas); }
+.filters :focus-visible, .tableWrap:focus-visible {
+  outline: 2px solid #347a62;
+  outline-offset: -2px;
+}
+
+.tableWrap { overflow-x: auto; }
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tableWrap :is(th, td) {
+  padding: 10px 15px;
+  border-top: 1px solid var(--line);
+}
+
+.tableWrap th {
+  font-size: 11px;
+  color: var(--muted-on-canvas);
+  background: #f8faf7;
+  font-weight: 600;
+}
+
+.tableWrap :is(th, td):first-child { padding-left: 22px; }
+.tableWrap :is(th, td):last-child { padding-right: 22px; }
+.tableWrap time { font-variant-numeric: tabular-nums; }
+.tableWrap tr:is(:hover, :focus-within) td { background: #f8faf7; }
+.record {
+  padding: 6px 0;
+  background: transparent;
+  color: #315d49;
+  font: 600 13px var(--mono);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.outcome {
+  display: inline-block;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--green-soft);
+  color: #30583e;
+  font-size: 11px;
+  font-weight: 600;
+}
+.outcome[data-outcome=duplicate] { background: #edf0ec; color: #505f54; }
+.outcome[data-outcome=validation_error] { background: var(--amber-soft); color: #805225; }
+.outcome:is([data-outcome=parse_error], [data-outcome=conflict]) {
+  color: #933f3d;
+  background: #f9e9e6;
+}
+
+.empty { text-align: center; padding: 24px; }
+.submissions footer {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 22px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.submissions footer button:hover { background: var(--green-soft); }
+
+@media (max-width: 600px) {
+  .submissions header, .submissions footer { padding: 15px; }
+  .filters { width: 100%; }
+  .filters input { width: 100%; font-size: 16px; }
+  .filters select { flex: 1 1 auto; height: 44px; }
+  .record { min-height: 44px; }
+}

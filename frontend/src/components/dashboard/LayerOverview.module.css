@@ -1,0 +1,14 @@
+.stages {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  align-items: end;
+  gap: 13px;
+  padding: 24px 2px 3px;
+  isolation: isolate;
+}
+
+@media(max-width:800px) {
+  .stages {
+    gap: 7px;
+  }
+}

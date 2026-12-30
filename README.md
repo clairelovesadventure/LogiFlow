@@ -2,7 +2,7 @@
 
 LogiFlow is an independent learning and portfolio project for traceable business data processing. Its first use case links automotive inbound transport messages into a Digital Transport File.
 
-**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching, the derived Digital Transport File and Silver quantity reconciliation are available. Explicit Gold publication supports verified ASN despatch lines with audit history. AI-assisted publication and the frontend remain planned.
+**Current state** — Synthetic [T1](backend/t1.py), [STATUS](backend/status.py) and [ASN](backend/asn.py) processing, [PostgreSQL submission](backend/persistence.py) and the [local REST API](backend/api.py) are available. Exact scoped matching, the derived Digital Transport File and Silver quantity reconciliation are available. Explicit Gold publication supports verified ASN despatch lines with audit history. The [frontend](frontend/README.md) uses synthetic fixtures. Bronze dashboard reads are available separately. Live integration and AI-assisted publication remain planned.
 
 ## Generate a synthetic dataset
 
@@ -80,6 +80,22 @@ docker compose stop db-test
 Integration tests skip without TEST_DB_PASSWORD. Each test migrates a fresh schema in logiflow_test and drops only that schema. The test service loses its data on stop. Development uses a named volume. Both ports bind only to IPv4 loopback. Change the configured ports before starting if necessary.
 
 See the [input contract](docs/DATA_MODEL.md) and [manual cases](data/fixtures/t1/expected.json).
+
+## Bronze dashboard API
+
+These read-only endpoints use persisted attempts. The current frontend still uses its own synthetic fixtures.
+
+| GET path | Result |
+|---|---|
+| `/api/v1/dashboard/bronze?reference_date=2026-03-29` | All-time `totals`, UTC reference date and `activity.days` and `activity.weeks` in chronological order |
+| `/api/v1/dashboard/submissions?ingestion_type=T1&outcome=duplicate&limit=50&offset=0` | Filtered `total`, `limit`, `offset` and `items` ordered by creation time then submission ID, both descending |
+| `/api/v1/dashboard/submissions/{id}` | One attempt with persisted diagnostics, artifact digest, message and batch lineage |
+
+The optional `reference_date` defaults to today in UTC. Supply a valid calendar date in exactly `YYYY-MM-DD` format from `0001-01-28` through `9999-12-30` so both window boundaries fit. Numeric timestamps and datetime strings return 422. It selects the final included day of the activity window only. For March 29, the four rolling weeks cover March 2 through March 29. The seven days cover March 23 through March 29. Every bucket starts at midnight UTC on `start_date` and excludes midnight on `end_date_exclusive`. Empty buckets contain zero counts. Outcomes are current even for earlier creation dates. See [counting rules](docs/DATA_MODEL.md#bronze-dashboard-projections).
+
+List filters combine with AND. Use `submission_id` for an exact positive decimal bigint, `source` for a literal case-insensitive substring (1–128 characters, including literal percent and underscore), `ingestion_type` for T1, STATUS, ASN or `unknown`, and `outcome` for any persisted status. Use URL encoding for special characters. The default limit is 50, maximum 200. Dashboard list `offset` is a decimal string from `0` (default) through `9223372036854775807`. Use ASCII digits without signs, whitespace or leading zeros. Preserve the string when passing it to a generated client. An offset beyond the matching rows returns an empty page with the full filtered total.
+
+Database IDs, counts and response offsets are decimal strings. Page limits and zero-based batch positions are small integers. Keep business identifiers as supplied, including leading zeros. Timestamps use UTC. Invalid query parameters return 422, missing or invalid detail IDs return 404 and database failures return a sanitized 503. Each request has its own snapshot. The existing `/api/v1/submissions/{id}` contract is unchanged.
 
 ## Local T1 API
 

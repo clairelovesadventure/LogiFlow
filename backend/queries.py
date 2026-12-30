@@ -1,24 +1,29 @@
 """Read persisted evidence without rerunning processing."""
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 
 def get_submission(engine: Engine, key: int) -> dict | None:
     with engine.connect() as conn:
-        row = conn.execute(text("""
-            SELECT s.id, s.status, s.created_at, s.completed_at, s.issues, s.changes,
-                   s.artifact_id, encode(a.digest, 'hex') AS sha256,
-                   s.ingestion_type, s.logical_message_id, m.source, m.message_type, m.message_id,
-                   m.order_id, m.status_event_id, m.asn_id,
-                   i.batch_id, i.position AS batch_position, b.artifact_id AS batch_artifact_id
-            FROM submissions s
-            JOIN source_artifacts a ON a.id = s.artifact_id
-            LEFT JOIN logical_messages m ON m.id = s.logical_message_id
-            LEFT JOIN batch_items i ON i.submission_id=s.id
-            LEFT JOIN batch_imports b ON b.id=i.batch_id
-            WHERE s.id = :key
-        """), {"key": key}).mappings().one_or_none()
-        return dict(row) if row else None
+        return submission_evidence(conn, key)
+
+
+def submission_evidence(conn: Connection, key: int, *, include_adapter: bool = False) -> dict | None:
+    adapter = ", b.format AS batch_format, b.adapter_version" if include_adapter else ""
+    row = conn.execute(text(f"""
+        SELECT s.id, s.status, s.created_at, s.completed_at, s.issues, s.changes,
+               s.artifact_id, encode(a.digest, 'hex') AS sha256,
+               s.ingestion_type, s.logical_message_id, m.source, m.message_type, m.message_id,
+               m.order_id, m.status_event_id, m.asn_id,
+               i.batch_id, i.position AS batch_position, b.artifact_id AS batch_artifact_id{adapter}
+        FROM submissions s
+        JOIN source_artifacts a ON a.id = s.artifact_id
+        LEFT JOIN logical_messages m ON m.id = s.logical_message_id
+        LEFT JOIN batch_items i ON i.submission_id=s.id
+        LEFT JOIN batch_imports b ON b.id=i.batch_id
+        WHERE s.id = :key
+    """), {"key": key}).mappings().one_or_none()
+    return dict(row) if row else None
 
 
 def get_order(engine: Engine, key: int) -> dict | None:
